@@ -152,11 +152,11 @@ assert(processor(key("Control+n"), environment(nil, "你好")) == kNoop,
     "the public processor must not consume the unpublished news shortcut")
 assert(opened == nil, "the public processor must not open an unpublished extension")
 local phonetic_env = environment(nil)
-assert(processor(key("Shift+p"), phonetic_env) == kAccepted,
-    "Shift+P should toggle phonetic display")
+assert(processor(key("Control+Shift+p"), phonetic_env) == kAccepted,
+    "Control+Shift+P should toggle phonetic display")
 assert(phonetic_state.phonetic_toggles == 1)
-assert(processor(key("Control+Shift+p"), phonetic_env) == kNoop,
-    "the old Control+Shift+P shortcut should no longer be active")
+assert(processor(key("Shift+p"), phonetic_env) == kNoop,
+    "Shift+P should pass through as regular input")
 assert(phonetic_state.phonetic_toggles == 1)
 local help = require("input_translation_help")
 assert(help.page_count(9) == 2, "the help list should paginate with the standard page size")

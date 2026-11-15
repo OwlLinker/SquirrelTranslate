@@ -11,13 +11,17 @@
 
 static NSArray *query_currency_rows;
 static NSMutableString *query_text;
+static NSMutableString *query_committed_prefix;
 static BOOL query_phone_prefix_active;
 static BOOL IsKnownPhonePrefix(NSString *prefix) {
   return [@[@"171", @"132"] containsObject:prefix];
 }
 static NSString *UtilityPayload(NSString *text, NSString *command) {
-  return [command isEqualToString:@"phone"] && [text hasPrefix:@"phone"] ?
-      [text substringFromIndex:5] : nil;
+  if ([command isEqualToString:@"phone"] && [text hasPrefix:@"phone"])
+    return [text substringFromIndex:5];
+  if ([command isEqualToString:@"conv"] && [text hasPrefix:@"conv"])
+    return [text substringFromIndex:4];
+  return nil;
 }
 static NSString *CurrencyCodeForUnit(NSString *unit) { (void)unit; return nil; }
 static void ScheduleCurrencyLookup(NSString *payload, double value, NSString *code) {
@@ -78,6 +82,13 @@ static double ValueFor(NSArray *rows, NSString *label) {
 static void ExpectValue(NSArray *rows, NSString *label, double expected) {
   double actual = ValueFor(rows, label);
   assert(isfinite(actual) && fabs(actual - expected) <= fmax(1e-9, fabs(expected) * 1e-6));
+}
+
+static void TestTranslationExpansionFormatting(void) {
+  assert([CollapsedTranslationComment(@"候选\tfirst; second  /fɜːst; second/")
+      isEqualToString:@"候选\tfirst…  /fɜːst/"]);
+  assert([CollapsedTranslationComment(@"候选\tfirst  /fɜːst/")
+      isEqualToString:@"候选\tfirst  /fɜːst/"]);
 }
 
 static NSArray *schemaBindings;
@@ -360,6 +371,7 @@ int main(void) {
     TestSchemaPaging();
     TestPagination();
     TestPanelWrapping();
+    TestTranslationExpansionFormatting();
     NSArray *rows = RowsForUnitInput(@"1000pa");
     assert(rows.count == 9);
     ExpectValue(rows, @"帕 (Pa)", 1000);
@@ -434,6 +446,34 @@ int main(void) {
     ExpectValue(RowsForUnitInput(@"220v"), @"毫伏 (mV)", 220000);
     ExpectValue(RowsForUnitInput(@"1mW"), @"瓦特 (W)", 0.001);
     ExpectValue(RowsForUnitInput(@"1MW"), @"瓦特 (W)", 1000000);
+    NSArray *billions = RowsForUnitInput(@"3.3B");
+    ExpectValue(billions, @"百万 (M)", 3300);
+    ExpectValue(billions, @"亿 (亿)", 33);
+    ExpectValue(billions, @"十亿 (B)", 3.3);
+    NSArray *twoPointSevenBillion = RowsForUnitInput(@"2.7B");
+    BOOL displaysChineseHundredMillion = NO;
+    for (NSArray *row in twoPointSevenBillion) {
+      if ([row[0] isEqualToString:@"亿 (亿)"] && [row[1] isEqualToString:@"27亿"])
+        displaysChineseHundredMillion = YES;
+    }
+    assert(displaysChineseHundredMillion);
+    ExpectValue(billions, @"万亿 (T)", 0.0033);
+    NSArray *millions = RowsForUnitInput(@"2.7M");
+    ExpectValue(millions, @"千 (K)", 2700);
+    ExpectValue(millions, @"百万 (M)", 2.7);
+    ExpectValue(millions, @"十亿 (B)", 0.0027);
+    ExpectValue(RowsForUnitInput(@"2.7m"), @"米 (m)", 2.7);
+    NSArray *utcDateConversion = RowsForUTCDateTimeConversion(@"Oct 17, 05:00 UTC");
+    NSString *utcDateRow = nil;
+    for (NSArray *row in utcDateConversion)
+      if ([row[0] isEqualToString:@"UTC"]) utcDateRow = row[1];
+    assert([utcDateRow containsString:@"10-17 05:00:00"]);
+    assert(utcDateConversion.count == 3);
+    assert([utcDateConversion[0][0] isEqualToString:TimeZoneCityLabel(NSTimeZone.localTimeZone)]);
+    query_text = [@"convOct" mutableCopy];
+    assert(IsUTCDateTimeConversionInput());
+    query_text = [@"conv5kg" mutableCopy];
+    assert(!IsUTCDateTimeConversionInput());
     NSArray *quick = RowsForQuickConversions(1000);
     ExpectValue(quick, @"Pa → mmHg", 1000 / 133.3224);
     ExpectValue(quick, @"mmHg → Pa", 1000 * 133.3224);

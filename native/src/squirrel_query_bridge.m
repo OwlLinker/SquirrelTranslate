@@ -47,6 +47,7 @@ static BOOL query_panel_position_pinned;
 static NSPoint query_panel_pinned_top_left;
 static CGKeyCode query_search_keyup_pending;
 static NSMutableString *query_text;
+static NSMutableString *query_committed_prefix;
 static NSDate *query_time_snapshot;
 static struct timespec query_cache_mtime;
 static off_t query_cache_size = -1;
@@ -94,6 +95,10 @@ typedef NS_ENUM(NSUInteger, STQueryTranslationAction) {
 static STQueryTranslationAction query_pending_translation_action;
 static NSString *query_pending_translation_candidate;
 static NSUInteger query_pending_translation_generation;
+static NSString *query_translation_expanded_candidate;
+static NSString *query_translation_last_highlighted_candidate;
+static BOOL query_translation_expand_keyup_pending;
+static CGKeyCode query_translation_expand_keyup_keycode;
 static NSColorSampler *query_color_sampler;
 static NSColor *query_color_sample;
 static CGPoint query_color_cursor_position;
@@ -108,6 +113,7 @@ static const int64_t kQueryColorSyntheticClickMarker = 0x5351434C;
 static AXError query_last_focus_error = kAXErrorSuccess;
 static void ShowQueryContext(void);
 static void HideQueryPanel(void);
+static BOOL RebuildQuerySession(void);
 static NSString *SelectedQueryCandidate(void);
 static BOOL SetQueryInput(NSString *input);
 static void ResetQueryRepeatAction(void);
@@ -393,6 +399,7 @@ static NSString *LocalizedQueryText(NSString *text) {
         @"日期格式": @"Date format", @"日期间隔": @"Date interval", @"时区或时间戳": @"Time zone or timestamp", @"时间戳超出范围": @"Timestamp out of range",
         @"utime时间戳": @"utime timestamp", @"转换 Unix 秒／毫秒；不带参数时显示输入时刻快照": @"Convert Unix seconds/milliseconds; without an argument, show the time captured when entered",
         @"utime时区／城市": @"utime time zone/city", @"支持城市拼音，例如：niuyue、dongjing": @"Use city pinyin, e.g. niuyue or dongjing",
+        @"utime UTC 日期时间": @"utime UTC date/time", @"输入 Oct 8, 07:00 UTC；未写年份时按当前 UTC 年解析": @"Enter e.g. Oct 8, 07:00 UTC; the current UTC year is assumed",
         @"输入 Unix 秒／毫秒、时区名或城市拼音（如 niuyue）": @"Enter Unix seconds/milliseconds, a time-zone ID, or city pinyin (e.g. niuyue)",
         @"单位不支持": @"Unsupported unit", @"温度超出范围": @"Temperature out of range", @"数值超出范围": @"Value out of range",
         @"货币换算": @"Currency conversion", @"汇率查询失败": @"Exchange-rate lookup failed",
@@ -412,15 +419,17 @@ static NSString *LocalizedQueryText(NSString *text) {
         @"设置已保存": @"Settings saved", @"设置结果": @"Settings",
         @"搜索引擎设置": @"Search engine", @"面板宽度设置": @"Panel width",
         @"开启或关闭候选翻译": @"Toggle candidate translations", @"朗读当前候选的译文": @"Speak the selected translation",
-        @"上屏当前候选的译文": @"Commit the selected translation", @"展开或收起当前候选的完整翻译": @"Expand or collapse the full translation",
-        @"开启或关闭音标显示": @"Toggle phonetic display", @"用默认搜索引擎搜索当前候选": @"Search with the default engine",
+        @"上屏当前候选的译文": @"Commit the selected translation", @"展开或收起当前候选的完整翻译及音标": @"Expand or collapse the selected candidate's full translation and phonetics",
+        @"展开或收起当前候选的全部翻译和音标；再按一次收起": @"Show all translations and phonetics for the selected candidate; press again to collapse",
+        @"在候选列表中切换音标显示": @"Toggle phonetic display in the candidate list", @"用默认搜索引擎搜索当前候选": @"Search with the default engine",
         @"用第二搜索引擎搜索当前候选": @"Search with the second engine",
         @"搜索首候选（默认／第二引擎）": @"Search the first candidate (default/secondary engine)",
         @"复制首候选译文": @"Copy the first candidate's translation",
         @"朗读首候选译文": @"Speak the first candidate's translation",
         @"内部构建配置后用新闻扩展搜索首候选": @"Search the first candidate with the news extension when configured in an internal build",
         @"公开版不执行动作（触发按键会被吞掉）": @"No action in the public build (the trigger is consumed)",
-        @"复制当前结果信息": @"Copy the selected result", @"复制当前候选词；取色时选定颜色或重新取色": @"Copy candidate; confirm or resume color sampling",
+        @"复制当前结果信息": @"Copy the selected result", @"拼音模式空格选中候选；工具模式复制候选词；取色时选定颜色或重新取色": @"Select the pinyin candidate with Space; copy the candidate in tool mode; confirm or resume color sampling",
+        @"拼音候选选字；选中后可继续输入下一段拼音": @"Select a pinyin candidate, then continue with the next syllable",
         @"关闭快捷键帮助": @"Close shortcut help", @"打开或关闭本帮助": @"Toggle this help",
         @"上一页／下一页；每页最多 9 条": @"Previous/next page; up to 9 rows per page",
         @"移动选择候选词或帮助条目；到页边缘自动跨页": @"Move through candidates or help; cross pages at the edges",
@@ -435,7 +444,11 @@ static NSString *LocalizedQueryText(NSString *text) {
         @"设置 ⌃B 搜索引擎，例如 ubing2": @"Set the ⌃B search engine, e.g. ubing2",
         @"utime时间戳／时区": @"utime timestamp/time zone", @"查看本地、目标时区、UTC 与 Unix 秒／毫秒": @"Show local/target time, UTC and Unix seconds/milliseconds",
         @"udate日期": @"udate date", @"8 位日期可直接换算；双日期用 .、- 或空格分隔": @"Convert 8-digit dates; separate two dates with ., - or a space",
-        @"uconv5 / uconv5mi / uconv100rmb": @"uconv5 / uconv5mi / uconv100rmb", @"支持压力、质量、电气及货币换算": @"Convert pressure, mass, electrical units and currencies",
+        @"uconv5 / uconv5mi / uconv100rmb": @"uconv5 / uconv5mi / uconv100rmb", @"支持长度、面积、数量级、压力、质量、电气及货币换算": @"Convert length, area, number scales, pressure, mass, electrical units and currencies",
+        @"平方公里": @"Square kilometer", @"平方米": @"Square meter", @"平方分米": @"Square decimeter", @"平方厘米": @"Square centimeter",
+        @"千": @"thousand", @"百万": @"million", @"亿": @"100 million", @"十亿": @"billion", @"万亿": @"trillion",
+        @"立方公里": @"Cubic kilometer", @"立方米": @"Cubic meter", @"立方分米": @"Cubic decimeter", @"立方厘米": @"Cubic centimeter",
+        @"正方形边长": @"Square side length", @"立方体边长": @"Cube edge length",
         @"颜色取色时 ←↑↓→": @"Color sampling: ←↑↓→", @"将采样点移动一个物理像素；按空格选色": @"Move one physical pixel; press Space to select",
         @"方案翻页键": @"Schema paging keys", @"沿用鼠须管当前方案；不使用 -、= 翻页": @"Use Squirrel schema bindings except - and =",
         @"下一页／上一页，同左右方向键": @"Previous/next page, same as arrow keys",
@@ -462,6 +475,7 @@ static NSString *LocalizedQueryText(NSString *text) {
         @"日期格式": @"날짜 형식", @"日期间隔": @"날짜 간격", @"时区或时间戳": @"시간대 또는 타임스탬프", @"时间戳超出范围": @"타임스탬프 범위 초과",
         @"utime时间戳": @"utime 타임스탬프", @"转换 Unix 秒／毫秒；不带参数时显示输入时刻快照": @"Unix 초/밀리초 변환; 인수 없이 입력하면 입력 시점의 시간을 표시",
         @"utime时区／城市": @"utime 시간대/도시", @"支持城市拼音，例如：niuyue、dongjing": @"도시 병음을 입력하세요 (예: niuyue, dongjing)",
+        @"utime UTC 日期时间": @"utime UTC 날짜/시간", @"输入 Oct 8, 07:00 UTC；未写年份时按当前 UTC 年解析": @"예: Oct 8, 07:00 UTC 입력; 연도가 없으면 현재 UTC 연도 사용",
         @"输入 Unix 秒／毫秒、时区名或城市拼音（如 niuyue）": @"Unix 초/밀리초, 시간대 ID 또는 도시 병음을 입력하세요 (예: niuyue)",
         @"单位不支持": @"지원하지 않는 단위", @"温度超出范围": @"온도 범위 초과", @"数值超出范围": @"값 범위 초과",
         @"货币换算": @"통화 변환", @"汇率查询失败": @"환율 조회 실패",
@@ -477,13 +491,15 @@ static NSString *LocalizedQueryText(NSString *text) {
         @"输入 200–2000 的整数，例如 umaxwidth600": @"200–2000 사이의 정수 입력 (예: umaxwidth600)", @"请输入 200–2000 的整数": @"200–2000 사이의 정수를 입력하세요",
         @"设置已保存": @"설정이 저장되었습니다", @"设置结果": @"설정", @"搜索引擎设置": @"검색 엔진", @"面板宽度设置": @"패널 너비",
         @"开启或关闭候选翻译": @"후보 번역 켜기/끄기", @"朗读当前候选的译文": @"선택한 번역 읽기", @"上屏当前候选的译文": @"선택한 번역 입력",
-        @"展开或收起当前候选的完整翻译": @"전체 번역 펼치기/접기", @"开启或关闭音标显示": @"발음기호 표시 켜기/끄기",
+        @"展开或收起当前候选的完整翻译及音标": @"선택 후보의 전체 번역과 발음기호 펼치기/접기", @"在候选列表中切换音标显示": @"후보 목록에서 발음 기호 표시 전환",
+        @"展开或收起当前候选的全部翻译和音标；再按一次收起": @"선택 후보의 전체 번역과 발음기호 표시; 다시 누르면 접기",
         @"用默认搜索引擎搜索当前候选": @"기본 검색 엔진으로 검색", @"用第二搜索引擎搜索当前候选": @"두 번째 검색 엔진으로 검색",
         @"搜索首候选（默认／第二引擎）": @"첫 번째 후보 검색 (기본/보조 엔진)",
         @"复制首候选译文": @"첫 번째 후보 번역 복사", @"朗读首候选译文": @"첫 번째 후보 번역 읽기",
         @"内部构建配置后用新闻扩展搜索首候选": @"내부 버전에서 설정 후 뉴스 확장 프로그램으로 첫 번째 후보 검색", @"公开版不执行动作（触发按键会被吞掉）": @"공개 버전에서는 동작하지 않으며 입력을 소비합니다",
         @"复制当前结果信息": @"현재 결과 정보 복사",
-        @"复制当前候选词；取色时选定颜色或重新取色": @"후보 복사; 색상 선택 또는 다시 샘플링", @"关闭快捷键帮助": @"단축키 도움말 닫기",
+        @"拼音候选选字；选中后可继续输入下一段拼音": @"병음 후보를 선택한 뒤 다음 음절을 계속 입력",
+        @"拼音模式空格选中候选；工具模式复制候选词；取色时选定颜色或重新取色": @"병음 모드에서는 스페이스로 후보 선택; 도구 모드에서는 후보 복사; 색상 선택 또는 다시 샘플링", @"关闭快捷键帮助": @"단축키 도움말 닫기",
         @"打开或关闭本帮助": @"도움말 열기/닫기", @"上一页／下一页；每页最多 9 条": @"이전/다음 페이지 (최대 9개)",
         @"移动选择候选词或帮助条目；到页边缘自动跨页": @"후보/도움말 이동; 가장자리에서 페이지 전환", @"数字和标点": @"숫자와 문장 부호",
         @"直接输入并显示；8 位日期自动进入日期换算": @"직접 입력; 8자리 날짜 자동 변환",
@@ -496,7 +512,11 @@ static NSString *LocalizedQueryText(NSString *text) {
         @"u<引擎>1": @"u<엔진>1", @"设置 ⌃G 搜索引擎，例如 ugoogle1": @"⌃G 검색 엔진 설정 (예: ugoogle1)", @"设置 ⌃B 搜索引擎，例如 ubing2": @"⌃B 검색 엔진 설정 (예: ubing2)",
         @"utime时间戳／时区": @"utime 타임스탬프/시간대", @"查看本地、目标时区、UTC 与 Unix 秒／毫秒": @"현지/지정 시간대, UTC 및 Unix 초/밀리초 표시",
         @"udate日期": @"udate 날짜", @"8 位日期可直接换算；双日期用 .、- 或空格分隔": @"8자리 날짜 변환; 두 날짜는 ., - 또는 공백으로 구분",
-        @"uconv5 / uconv5mi / uconv100rmb": @"uconv5 / uconv5mi / uconv100rmb", @"支持压力、质量、电气及货币换算": @"압력, 질량, 전기 단위 및 통화 변환",
+        @"uconv5 / uconv5mi / uconv100rmb": @"uconv5 / uconv5mi / uconv100rmb", @"支持长度、面积、数量级、压力、质量、电气及货币换算": @"길이, 면적, 수량 단위, 압력, 질량, 전기 단위 및 통화 변환",
+        @"平方公里": @"제곱킬로미터", @"平方米": @"제곱미터", @"平方分米": @"제곱데시미터", @"平方厘米": @"제곱센티미터",
+        @"千": @"천", @"百万": @"백만", @"亿": @"1억", @"十亿": @"십억", @"万亿": @"조",
+        @"立方公里": @"세제곱킬로미터", @"立方米": @"세제곱미터", @"立方分米": @"세제곱데시미터", @"立方厘米": @"세제곱센티미터",
+        @"正方形边长": @"정사각형 한 변", @"立方体边长": @"정육면체 모서리 길이",
         @"颜色取色时 ←↑↓→": @"색상 선택 ←↑↓→", @"将采样点移动一个物理像素；按空格选色": @"물리 픽셀 단위 이동; Space로 선택",
         @"方案翻页键": @"입력 스키마 페이지 키", @"沿用鼠须管当前方案；不使用 -、= 翻页": @"Squirrel 스키마 설정 사용; -와 = 제외",
         @"下一页／上一页，同左右方向键": @"이전/다음 페이지 (좌우 화살표와 동일)", @"PageUp / PageDown": @"PageUp / PageDown",
@@ -521,6 +541,7 @@ static NSString *LocalizedQueryText(NSString *text) {
         @"日期格式": @"日付形式", @"日期间隔": @"日付の間隔", @"时区或时间戳": @"タイムゾーンまたはタイムスタンプ", @"时间戳超出范围": @"タイムスタンプ範囲外",
         @"utime时间戳": @"utime タイムスタンプ", @"转换 Unix 秒／毫秒；不带参数时显示输入时刻快照": @"Unix 秒／ミリ秒を変換；引数なしでは入力時の時刻を表示",
         @"utime时区／城市": @"utime タイムゾーン／都市", @"支持城市拼音，例如：niuyue、dongjing": @"都市名のピンインを入力（例: niuyue、dongjing）",
+        @"utime UTC 日期时间": @"utime UTC 日時", @"输入 Oct 8, 07:00 UTC；未写年份时按当前 UTC 年解析": @"例: Oct 8, 07:00 UTC。年を省略すると現在の UTC 年を使用",
         @"输入 Unix 秒／毫秒、时区名或城市拼音（如 niuyue）": @"Unix 秒／ミリ秒、タイムゾーン ID、都市名のピンインを入力（例: niuyue）",
         @"单位不支持": @"未対応の単位", @"温度超出范围": @"温度範囲外", @"数值超出范围": @"数値範囲外",
         @"货币换算": @"通貨換算", @"汇率查询失败": @"為替レートの取得に失敗",
@@ -536,13 +557,15 @@ static NSString *LocalizedQueryText(NSString *text) {
         @"输入 200–2000 的整数，例如 umaxwidth600": @"200～2000 の整数を入力（例: umaxwidth600）", @"请输入 200–2000 的整数": @"200～2000 の整数を入力してください",
         @"设置已保存": @"設定を保存しました", @"设置结果": @"設定", @"搜索引擎设置": @"検索エンジン", @"面板宽度设置": @"パネル幅",
         @"开启或关闭候选翻译": @"候補翻訳の切り替え", @"朗读当前候选的译文": @"選択した訳を読み上げる", @"上屏当前候选的译文": @"選択した訳を入力",
-        @"展开或收起当前候选的完整翻译": @"訳文全体の表示／折りたたみ", @"开启或关闭音标显示": @"発音記号表示の切り替え",
+        @"展开或收起当前候选的完整翻译及音标": @"選択中の候補の訳と発音記号を展開／折りたたみ", @"在候选列表中切换音标显示": @"候補一覧で発音記号の表示を切り替え",
+        @"展开或收起当前候选的全部翻译和音标；再按一次收起": @"選択中の候補の訳と発音記号をすべて表示；もう一度押すと折りたたむ",
         @"用默认搜索引擎搜索当前候选": @"既定の検索エンジンで検索", @"用第二搜索引擎搜索当前候选": @"第2検索エンジンで検索",
         @"搜索首候选（默认／第二引擎）": @"第1候補を検索（既定／第2エンジン）",
         @"复制首候选译文": @"第1候補の訳をコピー", @"朗读首候选译文": @"第1候補の訳を読み上げ",
         @"内部构建配置后用新闻扩展搜索首候选": @"内部ビルドで設定後、ニュース拡張を使って先頭候補を検索", @"公开版不执行动作（触发按键会被吞掉）": @"公開版では動作せず、キー入力を消費します",
         @"复制当前结果信息": @"現在の結果をコピー",
-        @"复制当前候选词；取色时选定颜色或重新取色": @"候補をコピー；色を確定／再サンプリング", @"关闭快捷键帮助": @"ショートカットヘルプを閉じる",
+        @"拼音候选选字；选中后可继续输入下一段拼音": @"ピンイン候補を選択し、続けて次の音節を入力",
+        @"拼音模式空格选中候选；工具模式复制候选词；取色时选定颜色或重新取色": @"ピンインモードではスペースで候補を確定；ツールモードでは候補をコピー；色を確定／再サンプリング", @"关闭快捷键帮助": @"ショートカットヘルプを閉じる",
         @"打开或关闭本帮助": @"ヘルプの表示切り替え", @"上一页／下一页；每页最多 9 条": @"前／次のページ（最大9件）",
         @"移动选择候选词或帮助条目；到页边缘自动跨页": @"候補やヘルプ項目を移動；端でページ切り替え", @"数字和标点": @"数字と句読点",
         @"直接输入并显示；8 位日期自动进入日期换算": @"そのまま入力；8桁の日付は自動変換",
@@ -555,7 +578,11 @@ static NSString *LocalizedQueryText(NSString *text) {
         @"u<引擎>1": @"u<エンジン>1", @"设置 ⌃G 搜索引擎，例如 ugoogle1": @"⌃G 検索エンジンを設定（例: ugoogle1）", @"设置 ⌃B 搜索引擎，例如 ubing2": @"⌃B 検索エンジンを設定（例: ubing2）",
         @"utime时间戳／时区": @"utime タイムスタンプ／タイムゾーン", @"查看本地、目标时区、UTC 与 Unix 秒／毫秒": @"現地・指定時刻、UTC、Unix秒／ミリ秒を表示",
         @"udate日期": @"udate 日付", @"8 位日期可直接换算；双日期用 .、- 或空格分隔": @"8桁の日付を変換；2つの日付は .、- または空白で区切る",
-        @"uconv5 / uconv5mi / uconv100rmb": @"uconv5 / uconv5mi / uconv100rmb", @"支持压力、质量、电气及货币换算": @"圧力・質量・電気単位・通貨を換算",
+        @"uconv5 / uconv5mi / uconv100rmb": @"uconv5 / uconv5mi / uconv100rmb", @"支持长度、面积、数量级、压力、质量、电气及货币换算": @"長さ・面積・数量の桁・圧力・質量・電気単位・通貨を換算",
+        @"平方公里": @"平方キロメートル", @"平方米": @"平方メートル", @"平方分米": @"平方デシメートル", @"平方厘米": @"平方センチメートル",
+        @"千": @"千", @"百万": @"百万", @"亿": @"億", @"十亿": @"十億", @"万亿": @"兆",
+        @"立方公里": @"立方キロメートル", @"立方米": @"立方メートル", @"立方分米": @"立方デシメートル", @"立方厘米": @"立方センチメートル",
+        @"正方形边长": @"正方形の一辺", @"立方体边长": @"立方体の辺の長さ",
         @"颜色取色时 ←↑↓→": @"色選択 ←↑↓→", @"将采样点移动一个物理像素；按空格选色": @"物理ピクセル単位で移動；Space で色を確定",
         @"方案翻页键": @"スキーマのページキー", @"沿用鼠须管当前方案；不使用 -、= 翻页": @"Squirrel の設定を使用；- と = は除外",
         @"下一页／上一页，同左右方向键": @"前／次ページ（左右キーと同じ）", @"PageUp / PageDown": @"PageUp / PageDown",
@@ -565,6 +592,11 @@ static NSString *LocalizedQueryText(NSString *text) {
       },
       @"zh-Hant": @{
         @"楼层估算": @"樓層估算", @"大约几层": @"大約幾層",
+        @"支持长度、面积、数量级、压力、质量、电气及货币换算": @"支援長度、面積、數量級、壓力、質量、電氣及貨幣換算",
+        @"千": @"千", @"百万": @"百萬", @"亿": @"億", @"十亿": @"十億", @"万亿": @"兆",
+        @"平方公里": @"平方公里", @"平方米": @"平方公尺", @"平方分米": @"平方公寸", @"平方厘米": @"平方公分",
+        @"立方公里": @"立方公里", @"立方米": @"立方公尺", @"立方分米": @"立方公寸", @"立方厘米": @"立方公分",
+        @"正方形边长": @"正方形邊長", @"立方体边长": @"立方體邊長",
         @"水柱高度": @"水柱高度", @"层高设置": @"層高設定", @"设置": @"設定",
         @"最不利点最低静压": @"最不利點最低靜壓",
         @"扣除静压后理论楼层": @"扣除靜壓後理論樓層",
@@ -581,13 +613,15 @@ static NSString *LocalizedQueryText(NSString *text) {
         @"货币换算": @"貨幣換算", @"汇率查询失败": @"匯率查詢失敗",
         @"设置已保存": @"設定已儲存", @"设置结果": @"設定結果", @"搜索引擎设置": @"搜尋引擎設定", @"面板宽度设置": @"面板寬度設定",
         @"开启或关闭候选翻译": @"開啟或關閉候選翻譯", @"朗读当前候选的译文": @"朗讀目前候選詞的譯文", @"上屏当前候选的译文": @"輸入目前候選詞的譯文",
-        @"展开或收起当前候选的完整翻译": @"展開或收合目前候選詞的完整翻譯", @"开启或关闭音标显示": @"開啟或關閉音標顯示",
+        @"展开或收起当前候选的完整翻译及音标": @"展開或收合目前候選詞的完整翻譯及音標", @"在候选列表中切换音标显示": @"在候選詞清單中開啟／關閉音標顯示",
+        @"展开或收起当前候选的全部翻译和音标；再按一次收起": @"展開或收合目前候選詞的全部翻譯與音標；再按一次收合",
         @"用默认搜索引擎搜索当前候选": @"使用預設搜尋引擎搜尋目前候選詞", @"用第二搜索引擎搜索当前候选": @"使用第二搜尋引擎搜尋目前候選詞",
         @"搜索首候选（默认／第二引擎）": @"搜尋第一個候選詞（預設／第二搜尋引擎）",
         @"复制首候选译文": @"複製第一個候選詞的譯文", @"朗读首候选译文": @"朗讀第一個候選詞的譯文",
         @"内部构建配置后用新闻扩展搜索首候选": @"內部版本設定後使用新聞擴充功能搜尋第一筆候選", @"公开版不执行动作（触发按键会被吞掉）": @"公開版不執行動作（觸發按鍵會被攔截）",
         @"复制当前结果信息": @"複製目前結果資訊",
-        @"复制当前候选词；取色时选定颜色或重新取色": @"複製目前候選詞；取色時確認或重新取色", @"关闭快捷键帮助": @"關閉快速鍵說明", @"打开或关闭本帮助": @"開啟或關閉本說明",
+        @"拼音候选选字；选中后可继续输入下一段拼音": @"選取拼音候選字後，可繼續輸入下一段拼音",
+        @"拼音模式空格选中候选；工具模式复制候选词；取色时选定颜色或重新取色": @"拼音模式按空白鍵選取候選字；工具模式複製候選詞；取色時確認或重新取色", @"关闭快捷键帮助": @"關閉快速鍵說明", @"打开或关闭本帮助": @"開啟或關閉本說明",
         @"umaxwidth数字": @"umaxwidth數字", @"ufloorheight数字": @"ufloorheight數字",
         @"设置楼层估算使用的层高（2–12 m，默认 3.0 m）": @"設定樓層估算層高（2–12 m，預設 3.0 m）",
         @"uconv2.6mp1 / uconv2.6mpa1": @"uconv2.6mp1 / uconv2.6mpa1",
@@ -596,6 +630,7 @@ static NSString *LocalizedQueryText(NSString *text) {
         @"u<语言> 设置界面语言": @"使用 u<語言> 設定介面語言", @"语言": @"語言",
         @"utime时间戳": @"utime 時間戳", @"转换 Unix 秒／毫秒；不带参数时显示输入时刻快照": @"轉換 Unix 秒／毫秒；不帶參數時顯示輸入當下的時間快照",
         @"utime时区／城市": @"utime 時區／城市", @"支持城市拼音，例如：niuyue、dongjing": @"輸入城市拼音，例如：niuyue、dongjing",
+        @"utime UTC 日期时间": @"utime UTC 日期時間", @"输入 Oct 8, 07:00 UTC；未写年份时按当前 UTC 年解析": @"例如輸入 Oct 8, 07:00 UTC；未輸入年份時使用目前 UTC 年",
         @"输入 Unix 秒／毫秒、时区名或城市拼音（如 niuyue）": @"輸入 Unix 秒／毫秒、時區名稱或城市拼音（例如 niuyue）",
         @"下一页／上一页，同左右方向键": @"上一頁／下一頁，同左右方向鍵", @"颜色格式": @"顏色格式",
         @"输入完整地址 · 例如 uip8.8.8.8": @"輸入完整位址，例如 uip8.8.8.8", @"输入停顿后自动查询": @"停止輸入後自動查詢",
@@ -621,6 +656,7 @@ static NSString *LocalizedQueryText(NSString *text) {
         @"请输入类别 1–3 和 0–2.4 MPa 内的正数": @"Enter category 1–3 and a positive value up to 2.4 MPa",
         @"无法保存消防静压默认值": @"Could not save fire static-pressure defaults",
         @"数值超出范围": @"Value out of range", @"单位不支持": @"Unsupported unit",
+        @"长度、面积、数量级、质量、体积、温度、压力、电气或货币单位": @"Length, number scale, area, mass, volume, temperature, pressure, electrical or currency units",
         @"温度超出范围": @"Temperature out of range", @"日期格式": @"Date format",
         @"日期间隔": @"Date interval", @"时间戳超出范围": @"Timestamp out of range",
         @"时区或时间戳": @"Time zone or timestamp", @"本地 IP": @"Local IP",
@@ -688,7 +724,7 @@ static NSString *LocalizedQueryText(NSString *text) {
         @"请缩小输入金额": @"더 작은 금액을 입력하세요", @"请缩小输入数值": @"더 작은 값을 입력하세요",
         @"不能低于绝对零度 -273.15 °C": @"절대 영도(−273.15 °C)보다 낮을 수 없습니다",
         @"格式：uconv数值单位，如 5kg、5MPa、100rmb": @"형식: uconv<값><단위> (예: 5kg, 5MPa, 100rmb)",
-        @"长度、质量、体积、温度、压力、电气或货币单位": @"길이, 질량, 부피, 온도, 압력, 전기 또는 통화 단위",
+        @"长度、面积、数量级、质量、体积、温度、压力、电气或货币单位": @"수량 단위, 길이, 면적, 질량, 부피, 온도, 압력, 전기 또는 통화 단위",
         @"正在查询公网 IP 和地区…": @"공인 IP 및 위치 조회 중…", @"正在查询 IP 地区和网络信息…": @"IP 위치 및 네트워크 정보 조회 중…",
         @"公网 IP 查询失败（网络不可用或服务限流）": @"공인 IP 조회 실패 (네트워크 오류 또는 요청 제한)",
         @"未返回 IP 地区信息": @"IP 위치 정보가 반환되지 않았습니다", @"输入停止后自动查询": @"입력을 멈추면 자동 조회",
@@ -730,7 +766,7 @@ static NSString *LocalizedQueryText(NSString *text) {
         @"请缩小输入金额": @"金額を小さくしてください", @"请缩小输入数值": @"値を小さくしてください",
         @"不能低于绝对零度 -273.15 °C": @"絶対零度（−273.15 °C）未満にはできません",
         @"格式：uconv数值单位，如 5kg、5MPa、100rmb": @"形式: uconv<数値><単位>（例: 5kg、5MPa、100rmb）",
-        @"长度、质量、体积、温度、压力、电气或货币单位": @"長さ、質量、体積、温度、圧力、電気または通貨の単位",
+        @"长度、面积、容量、质量、体积、温度、压力、电气或货币单位": @"データ容量、長さ、面積、質量、体積、温度、圧力、電気または通貨の単位",
         @"正在查询公网 IP 和地区…": @"パブリック IP と地域を検索中…", @"正在查询 IP 地区和网络信息…": @"IP の地域とネットワーク情報を検索中…",
         @"公网 IP 查询失败（网络不可用或服务限流）": @"パブリック IP の検索に失敗（ネットワークエラーまたは制限）",
         @"未返回 IP 地区信息": @"IP 地域情報がありません", @"输入停止后自动查询": @"入力停止後に自動検索",
@@ -1229,42 +1265,131 @@ static NSString *EscapeAppleScriptString(NSString *value) {
       stringByReplacingOccurrencesOfString:@"\"" withString:@"\\\""];
 }
 
+static NSString *ExtensionStorePathForBrowser(NSString *bundleIdentifier) {
+  if ([bundleIdentifier hasPrefix:@"com.google.Chrome"])
+    return @"Google/Chrome";
+  if ([bundleIdentifier hasPrefix:@"com.vivaldi.Vivaldi"])
+    return @"Vivaldi";
+  if ([bundleIdentifier hasPrefix:@"com.microsoft.edgemac"])
+    return @"Microsoft Edge";
+  if ([bundleIdentifier hasPrefix:@"com.brave.Browser"])
+    return @"BraveSoftware/Brave-Browser";
+  if ([bundleIdentifier hasPrefix:@"org.chromium.Chromium"])
+    return @"Chromium";
+  if ([bundleIdentifier hasPrefix:@"com.operasoftware.Opera"])
+    return @"com.operasoftware.Opera";
+  return nil;
+}
+
+static BOOL IsChromeExtensionIdentifier(NSString *value) {
+  if (value.length != 32) return NO;
+  for (NSUInteger index = 0; index < value.length; ++index) {
+    unichar character = [value characterAtIndex:index];
+    if (character < 'a' || character > 'p') return NO;
+  }
+  return YES;
+}
+
+static NSString *InstalledNewsExtensionIdentifier(NSString *bundleIdentifier) {
+  NSString *storePath = ExtensionStorePathForBrowser(bundleIdentifier);
+  if (!storePath.length) return nil;
+  NSString *supportRoot = [NSHomeDirectory()
+      stringByAppendingPathComponent:@"Library/Application Support"];
+  NSString *browserRoot = [supportRoot stringByAppendingPathComponent:storePath];
+  NSFileManager *fileManager = NSFileManager.defaultManager;
+  NSArray<NSString *> *profiles = [fileManager
+      contentsOfDirectoryAtPath:browserRoot error:nil];
+  for (NSString *profile in profiles) {
+    NSString *profilePath = [browserRoot stringByAppendingPathComponent:profile];
+    for (NSString *preferencesName in @[@"Secure Preferences", @"Preferences"]) {
+      NSString *preferencesPath = [profilePath
+          stringByAppendingPathComponent:preferencesName];
+      NSData *preferencesData = [NSData dataWithContentsOfFile:preferencesPath];
+      if (!preferencesData.length) continue;
+      NSDictionary *preferences = [NSJSONSerialization
+          JSONObjectWithData:preferencesData options:NSJSONReadingFragmentsAllowed
+          error:nil];
+      NSDictionary *settings = [preferences[@"extensions"] isKindOfClass:
+          NSDictionary.class] ? preferences[@"extensions"][@"settings"] : nil;
+      if (![settings isKindOfClass:NSDictionary.class]) continue;
+      for (NSString *identifier in settings) {
+        if (!IsChromeExtensionIdentifier(identifier)) continue;
+        NSDictionary *extension = settings[identifier];
+        NSString *extensionPath = [extension[@"path"] isKindOfClass:
+            NSString.class] ? extension[@"path"] : nil;
+        if (!extensionPath.length) continue;
+        extensionPath = [extensionPath stringByExpandingTildeInPath];
+        NSString *newsPage = [[extensionPath
+            stringByAppendingPathComponent:@"news"]
+            stringByAppendingPathComponent:@"news.html"];
+        if ([fileManager fileExistsAtPath:newsPage]) return identifier;
+      }
+    }
+
+    NSString *extensionsPath = [[browserRoot
+        stringByAppendingPathComponent:profile]
+        stringByAppendingPathComponent:@"Extensions"];
+    NSArray<NSString *> *identifiers = [fileManager
+        contentsOfDirectoryAtPath:extensionsPath error:nil];
+    for (NSString *identifier in identifiers) {
+      if (!IsChromeExtensionIdentifier(identifier)) continue;
+      NSString *identifierPath = [extensionsPath
+          stringByAppendingPathComponent:identifier];
+      NSArray<NSString *> *versions = [fileManager
+          contentsOfDirectoryAtPath:identifierPath error:nil];
+      for (NSString *version in versions) {
+        NSString *versionPath = [identifierPath
+            stringByAppendingPathComponent:version];
+        NSString *newsDirectory = [versionPath
+            stringByAppendingPathComponent:@"news"];
+        NSString *newsPage = [newsDirectory
+            stringByAppendingPathComponent:@"news.html"];
+        if ([fileManager fileExistsAtPath:newsPage]) return identifier;
+      }
+    }
+  }
+  return nil;
+}
+
 static BOOL OpenInternalNewsExtensionForCandidate(NSString *candidate) {
 #if defined(SQUIRREL_ENABLE_INTERNAL_NEWS_EXTENSION_ACTION)
-  if (!candidate.length) return NO;
-  NSString *templatePath =
-      [@"~/Library/Rime/input_translation.news-url-template"
-          stringByExpandingTildeInPath];
-  NSDictionary *attributes = [[NSFileManager defaultManager]
-      attributesOfItemAtPath:templatePath error:nil];
-  if ([attributes fileSize] > 8192) return NO;
-  NSString *urlTemplate = [NSString stringWithContentsOfFile:templatePath
-      encoding:NSUTF8StringEncoding error:nil];
-  urlTemplate = [urlTemplate stringByTrimmingCharactersInSet:
-      NSCharacterSet.whitespaceAndNewlineCharacterSet];
-  if (!urlTemplate.length ||
-      [urlTemplate rangeOfString:@"{query}"].location == NSNotFound) return NO;
-  NSString *urlString = [urlTemplate stringByReplacingOccurrencesOfString:
-      @"{query}" withString:QueryURLEncode(candidate)];
-  NSURLComponents *components = [NSURLComponents
-      componentsWithString:urlString];
-  if (![components.scheme.lowercaseString isEqualToString:@"chrome-extension"] ||
-      !components.host.length) return NO;
-
+  if (!candidate.length) {
+    SetQueryBridgeStatus(@"news action failed: no candidate");
+    return NO;
+  }
   NSURL *browserAppURL = [[NSWorkspace sharedWorkspace]
       URLForApplicationToOpenURL:[NSURL URLWithString:@"https://example.com"]];
   NSString *bundleID = [NSBundle bundleWithURL:browserAppURL].bundleIdentifier;
-  if (!bundleID.length) return NO;
+  if (!bundleID.length) {
+    SetQueryBridgeStatus(@"news action failed: default browser unavailable");
+    return NO;
+  }
+  if (!ExtensionStorePathForBrowser(bundleID)) {
+    SetQueryBridgeStatus(@"news action failed: unsupported default browser");
+    return NO;
+  }
+  NSString *extensionID = InstalledNewsExtensionIdentifier(bundleID);
+  if (!extensionID.length) {
+    SetQueryBridgeStatus(@"news action failed: news extension not found");
+    return NO;
+  }
+  NSString *urlString = [NSString stringWithFormat:
+      @"chrome-extension://%@/news/news.html?q=%@", extensionID,
+      QueryURLEncode(candidate)];
   NSString *scriptSource = [NSString stringWithFormat:
       @"tell application id \"%@\" to open location \"%@\"",
       EscapeAppleScriptString(bundleID), EscapeAppleScriptString(urlString)];
   NSAppleScript *script = [[NSAppleScript alloc]
       initWithSource:scriptSource];
-  return [script executeAndReturnError:nil] != nil;
+  BOOL opened = [script executeAndReturnError:nil] != nil;
+  SetQueryBridgeStatus(opened ? @"news action opened" :
+                                @"news action failed: Apple Events rejected open");
+  return opened;
 #else
   // The public build always consumes nnn but deliberately performs no action,
   // even when the user happens to have the unpublished extension installed.
   (void)candidate;
+  SetQueryBridgeStatus(@"news action disabled in public build");
   return NO;
 #endif
 }
@@ -1762,6 +1887,121 @@ static NSString *FormatDateForZone(NSDate *date, NSTimeZone *zone) {
   return [formatter stringFromDate:date] ?: @"不可用";
 }
 
+static NSDate *DateFromUTCMonthDayTime(NSString *value, NSInteger year) {
+  static NSRegularExpression *pattern;
+  static dispatch_once_t token;
+  dispatch_once(&token, ^{
+    pattern = [NSRegularExpression regularExpressionWithPattern:
+        @"^([A-Za-z]{3})\\s+(\\d{1,2}),\\s*(\\d{1,2}):(\\d{2})\\s+UTC$"
+        options:NSRegularExpressionCaseInsensitive error:nil];
+  });
+  if (!pattern || year < 1 || year > 9999) return nil;
+  NSTextCheckingResult *match = [pattern firstMatchInString:value ?: @""
+      options:0 range:NSMakeRange(0, value.length)];
+  if (!match || match.numberOfRanges != 5) return nil;
+  NSArray<NSString *> *months = @[
+    @"jan", @"feb", @"mar", @"apr", @"may", @"jun",
+    @"jul", @"aug", @"sep", @"oct", @"nov", @"dec"];
+  NSString *monthName = [[value substringWithRange:[match rangeAtIndex:1]]
+      lowercaseString];
+  NSUInteger monthIndex = [months indexOfObject:monthName];
+  if (monthIndex == NSNotFound) return nil;
+  NSInteger day = [[value substringWithRange:[match rangeAtIndex:2]] integerValue];
+  NSInteger hour = [[value substringWithRange:[match rangeAtIndex:3]] integerValue];
+  NSInteger minute = [[value substringWithRange:[match rangeAtIndex:4]] integerValue];
+  if (day < 1 || day > 31 || hour > 23 || minute > 59) return nil;
+
+  NSCalendar *calendar = [[NSCalendar alloc]
+      initWithCalendarIdentifier:NSCalendarIdentifierGregorian];
+  calendar.timeZone = [NSTimeZone timeZoneForSecondsFromGMT:0];
+  NSDateComponents *components = [[NSDateComponents alloc] init];
+  components.year = year;
+  components.month = (NSInteger)monthIndex + 1;
+  components.day = day;
+  components.hour = hour;
+  components.minute = minute;
+  NSDate *date = [calendar dateFromComponents:components];
+  if (!date) return nil;
+  NSDateComponents *check = [calendar components:
+      NSCalendarUnitYear | NSCalendarUnitMonth | NSCalendarUnitDay |
+      NSCalendarUnitHour | NSCalendarUnitMinute fromDate:date];
+  return check.year == year && check.month == (NSInteger)monthIndex + 1 &&
+      check.day == day && check.hour == hour && check.minute == minute ? date : nil;
+}
+
+static NSString *FirstTranslationAlternative(NSString *value) {
+  NSRange separator = [value rangeOfString:@";"];
+  NSRange fullWidthSeparator = [value rangeOfString:@"；"];
+  if (separator.location == NSNotFound ||
+      (fullWidthSeparator.location != NSNotFound &&
+       fullWidthSeparator.location < separator.location))
+    separator = fullWidthSeparator;
+  if (separator.location == NSNotFound) return value;
+  return [[value substringToIndex:separator.location]
+      stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+}
+
+static NSString *CollapsedTranslationComment(NSString *comment) {
+  NSRange tab = [comment rangeOfString:@"\t"];
+  if (tab.location == NSNotFound) return comment;
+  NSString *translation = [comment substringFromIndex:NSMaxRange(tab)];
+  NSRange phoneticStart = [translation rangeOfString:@"  /"];
+  NSString *meanings = phoneticStart.location == NSNotFound ? translation :
+      [translation substringToIndex:phoneticStart.location];
+  NSString *phonetics = phoneticStart.location == NSNotFound ? nil :
+      [translation substringFromIndex:phoneticStart.location + 2];
+  NSString *firstMeaning = FirstTranslationAlternative(meanings);
+  NSString *collapsed = [meanings isEqualToString:firstMeaning] ? firstMeaning :
+      [firstMeaning stringByAppendingString:@"…"];
+  if (phonetics.length) {
+    NSRange openingSlash = [phonetics rangeOfString:@"/"];
+    NSRange closingSlash = openingSlash.location == NSNotFound ? NSMakeRange(NSNotFound, 0) :
+        [phonetics rangeOfString:@"/" options:NSBackwardsSearch];
+    if (openingSlash.location != NSNotFound &&
+        closingSlash.location > openingSlash.location) {
+      NSString *phoneticItems = [phonetics substringWithRange:NSMakeRange(
+          NSMaxRange(openingSlash), closingSlash.location - NSMaxRange(openingSlash))];
+      NSString *firstPhonetic = FirstTranslationAlternative(phoneticItems);
+      collapsed = [collapsed stringByAppendingFormat:@"  /%@/", firstPhonetic];
+    } else {
+      collapsed = [collapsed stringByAppendingFormat:@"  %@", phonetics];
+    }
+  }
+  return [[comment substringToIndex:NSMaxRange(tab)] stringByAppendingString:collapsed];
+}
+
+static NSString *TimeZoneCityLabel(NSTimeZone *zone);
+
+static NSArray<NSArray<NSString *> *> *RowsForUTCDateTimeConversion(NSString *value) {
+  NSCalendar *utcCalendar = [[NSCalendar alloc]
+      initWithCalendarIdentifier:NSCalendarIdentifierGregorian];
+  utcCalendar.timeZone = [NSTimeZone timeZoneForSecondsFromGMT:0];
+  NSInteger year = [utcCalendar component:NSCalendarUnitYear fromDate:[NSDate date]];
+  NSDate *date = DateFromUTCMonthDayTime(value, year);
+  if (!date) return nil;
+  NSTimeZone *localZone = NSTimeZone.localTimeZone;
+  int64_t seconds = (int64_t)floor(date.timeIntervalSince1970);
+  return @[
+    @[TimeZoneCityLabel(localZone), FormatDateForZone(date, localZone)],
+    @[@"UTC", FormatDateForZone(date, [NSTimeZone timeZoneForSecondsFromGMT:0])],
+    @[@"Unix 秒", [NSString stringWithFormat:@"%lld", (long long)seconds]]
+  ];
+}
+
+static BOOL IsUTCDateTimeConversionInput(void) {
+  NSString *payload = UtilityPayload(query_text, @"conv");
+  if (!payload.length) return NO;
+  static NSRegularExpression *prefixPattern;
+  static dispatch_once_t token;
+  dispatch_once(&token, ^{
+    prefixPattern = [NSRegularExpression regularExpressionWithPattern:
+        @"^(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)(?:\\s+.*)?$"
+        options:NSRegularExpressionCaseInsensitive error:nil];
+  });
+  return [prefixPattern firstMatchInString:payload options:0
+      range:NSMakeRange(0, payload.length)] != nil;
+}
+
 static NSDate *DateFromISO8601Day(NSString *value) {
   NSDateFormatter *formatter = [[NSDateFormatter alloc] init];
   formatter.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
@@ -1966,10 +2206,19 @@ static NSArray<NSArray<NSString *> *> *RowsForTimeQuery(void) {
   NSString *timeZoneLabel = nil;
   BOOL hasExplicitTimeZone = NO;
   if (value.length && ![value isEqualToString:@"now"]) {
+    NSCalendar *utcCalendar = [[NSCalendar alloc]
+        initWithCalendarIdentifier:NSCalendarIdentifierGregorian];
+    utcCalendar.timeZone = [NSTimeZone timeZoneForSecondsFromGMT:0];
+    NSInteger currentUTCYear = [utcCalendar component:NSCalendarUnitYear
+                                               fromDate:query_time_snapshot];
+    NSDate *parsedUTCDate = DateFromUTCMonthDayTime(value, currentUTCYear);
+    if (parsedUTCDate) date = parsedUTCDate;
     NSScanner *scanner = [NSScanner scannerWithString:value];
     scanner.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
     double timestamp = 0;
-    if ([scanner scanDouble:&timestamp] && scanner.isAtEnd && isfinite(timestamp)) {
+    if (parsedUTCDate) {
+      // This textual format is explicitly UTC and omits the year.
+    } else if ([scanner scanDouble:&timestamp] && scanner.isAtEnd && isfinite(timestamp)) {
       if (fabs(timestamp) >= 100000000000.0) timestamp /= 1000.0;
       if (timestamp < -62135596800.0 || timestamp > 253402300799.0)
         return @[@[@"时间戳超出范围", @"仅支持公元 0001–9999 年"]];
@@ -2083,10 +2332,11 @@ static NSArray<NSArray<NSString *> *> *RowsForDateQuery(void) {
 }
 
 typedef NS_ENUM(NSInteger, STUnitDimension) {
-  STUnitLength, STUnitMass, STUnitVolume, STUnitTemperature,
+  STUnitLength, STUnitArea, STUnitMass, STUnitVolume, STUnitCubicVolume,
+  STUnitTemperature,
   STUnitPressure, STUnitVoltage, STUnitCurrent, STUnitPower,
   STUnitResistance, STUnitEnergy, STUnitFrequency, STUnitCapacitance,
-  STUnitInductance, STUnitCharge
+  STUnitInductance, STUnitCharge, STUnitMagnitude
 };
 
 typedef struct {
@@ -2273,13 +2523,17 @@ static NSArray<NSArray<NSString *> *> *RowsForUnitInput(NSString *payload) {
   NSString *inputUnit = [[payload substringFromIndex:scanner.scanLocation]
       stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
   inputUnit = [inputUnit stringByReplacingOccurrencesOfString:@"°" withString:@""];
+  NSDictionary<NSString *, NSString *> *caseSensitiveMagnitudeSymbols = @{
+    @"K": @"thousand", @"M": @"million", @"B": @"billion", @"T": @"trillion"
+  };
+  NSString *exactMagnitudeUnit = caseSensitiveMagnitudeSymbols[inputUnit];
   NSDictionary<NSString *, NSString *> *caseSensitiveElectricalSymbols = @{
     @"mW": @"milliw", @"MW": @"megaw",
     @"mWh": @"milliwh", @"MWh": @"megawh", @"mΩ": @"milliohm",
     @"MΩ": @"mω", @"F": @"farad"
   };
   NSString *exactElectricalUnit = caseSensitiveElectricalSymbols[inputUnit];
-  inputUnit = inputUnit.lowercaseString;
+  inputUnit = (exactMagnitudeUnit ?: exactElectricalUnit ?: inputUnit).lowercaseString;
   NSDictionary<NSString *, NSString *> *aliases = @{
     @"millimeter": @"mm", @"millimeters": @"mm", @"毫米": @"mm",
     @"centimeter": @"cm", @"centimeters": @"cm", @"厘米": @"cm",
@@ -2296,7 +2550,27 @@ static NSArray<NSArray<NSString *> *> *RowsForUnitInput(NSString *payload) {
     @"pound": @"lb", @"pounds": @"lb", @"磅": @"lb",
     @"milliliter": @"ml", @"milliliters": @"ml", @"毫升": @"ml",
     @"liter": @"l", @"liters": @"l", @"升": @"l",
+    @"thousand": @"thousand", @"thousands": @"thousand", @"千": @"thousand",
+    @"million": @"million", @"millions": @"million", @"百万": @"million",
+    @"hundredmillion": @"hundredmillion", @"亿": @"hundredmillion",
+    @"billion": @"billion", @"billions": @"billion", @"十亿": @"billion",
+    @"trillion": @"trillion", @"trillions": @"trillion", @"万亿": @"trillion",
     @"gallon": @"gal", @"gallons": @"gal", @"加仑": @"gal",
+    @"pingfang": @"m²", @"平方": @"m²", @"平方米": @"m²",
+    @"m2": @"m²", @"m^2": @"m²", @"㎡": @"m²", @"平米": @"m²",
+    @"squaremeter": @"m²", @"squaremeters": @"m²", @"sqm": @"m²",
+    @"km2": @"km²", @"km^2": @"km²", @"sqkm": @"km²",
+    @"平方公里": @"km²", @"squarekilometer": @"km²", @"squarekilometers": @"km²",
+    @"dm2": @"dm²", @"dm^2": @"dm²", @"平方分米": @"dm²",
+    @"cm2": @"cm²", @"cm^2": @"cm²", @"平方厘米": @"cm²",
+    @"lifang": @"m³", @"立方": @"m³", @"立方米": @"m³",
+    @"m3": @"m³", @"m^3": @"m³", @"㎥": @"m³",
+    @"cubicmeter": @"m³", @"cubicmeters": @"m³", @"cbm": @"m³",
+    @"km3": @"km³", @"km^3": @"km³", @"cubickilometer": @"km³",
+    @"cubickilometers": @"km³", @"立方公里": @"km³",
+    @"dm3": @"dm³", @"dm^3": @"dm³", @"立方分米": @"dm³",
+    @"cm3": @"cm³", @"cm^3": @"cm³", @"立方厘米": @"cm³",
+    @"cubiccentimeter": @"cm³", @"cubiccentimeters": @"cm³",
     @"celsius": @"c", @"fahrenheit": @"f", @"kelvin": @"k",
     @"pascal": @"pa", @"pascals": @"pa", @"帕": @"pa",
     @"kilopascal": @"kpa", @"kilopascals": @"kpa", @"千帕": @"kpa",
@@ -2399,6 +2673,27 @@ static NSArray<NSArray<NSString *> *> *RowsForUnitInput(NSString *payload) {
     {@"ml", @"ml", @"毫升", 0.001}, {@"l", @"l", @"升", 1.0},
     {@"gal", @"gal", @"美制加仑", 3.785411784}
   };
+  static const STUnitDefinition area[] = {
+    {@"km²", @"km²", @"平方公里", 1000000.0},
+    {@"m²", @"m²", @"平方米", 1.0},
+    {@"dm²", @"dm²", @"平方分米", 0.01},
+    {@"cm²", @"cm²", @"平方厘米", 0.0001}
+  };
+  static const STUnitDefinition cubicVolume[] = {
+    {@"km³", @"km³", @"立方公里", 1000000000.0},
+    {@"m³", @"m³", @"立方米", 1.0},
+    {@"dm³", @"dm³", @"立方分米", 0.001},
+    {@"cm³", @"cm³", @"立方厘米", 0.000001},
+    {@"l", @"L", @"升", 0.001},
+    {@"ml", @"mL", @"毫升", 0.000001}
+  };
+  static const STUnitDefinition magnitude[] = {
+    {@"thousand", @"K", @"千", 1e3},
+    {@"million", @"M", @"百万", 1e6},
+    {@"hundredmillion", @"亿", @"亿", 1e8},
+    {@"billion", @"B", @"十亿", 1e9},
+    {@"trillion", @"T", @"万亿", 1e12}
+  };
   static const STUnitDefinition voltage[] = {
     {@"mv", @"mV", @"毫伏", 0.001}, {@"v", @"V", @"伏特", 1.0},
     {@"kv", @"kV", @"千伏", 1000.0}
@@ -2440,7 +2735,22 @@ static NSArray<NSArray<NSString *> *> *RowsForUnitInput(NSString *payload) {
   const STUnitDefinition *definitions = NULL;
   size_t definitionCount = 0;
   STUnitDimension dimension = STUnitLength;
-  if ([inputUnit isEqualToString:@"mm"] || [inputUnit isEqualToString:@"cm"] ||
+  if ([inputUnit isEqualToString:@"km²"] || [inputUnit isEqualToString:@"m²"] ||
+      [inputUnit isEqualToString:@"dm²"] || [inputUnit isEqualToString:@"cm²"]) {
+    definitions = area; definitionCount = sizeof(area) / sizeof(area[0]);
+    dimension = STUnitArea;
+  } else if ([inputUnit isEqualToString:@"km³"] || [inputUnit isEqualToString:@"m³"] ||
+             [inputUnit isEqualToString:@"dm³"] || [inputUnit isEqualToString:@"cm³"]) {
+    definitions = cubicVolume;
+    definitionCount = sizeof(cubicVolume) / sizeof(cubicVolume[0]);
+    dimension = STUnitCubicVolume;
+  } else if ([inputUnit isEqualToString:@"thousand"] || [inputUnit isEqualToString:@"million"] ||
+             [inputUnit isEqualToString:@"hundredmillion"] ||
+             [inputUnit isEqualToString:@"billion"] || [inputUnit isEqualToString:@"trillion"]) {
+    definitions = magnitude;
+    definitionCount = sizeof(magnitude) / sizeof(magnitude[0]);
+    dimension = STUnitMagnitude;
+  } else if ([inputUnit isEqualToString:@"mm"] || [inputUnit isEqualToString:@"cm"] ||
       [inputUnit isEqualToString:@"m"] || [inputUnit isEqualToString:@"km"] ||
       [inputUnit isEqualToString:@"in"] || [inputUnit isEqualToString:@"ft"] ||
       [inputUnit isEqualToString:@"yd"] || [inputUnit isEqualToString:@"mi"]) {
@@ -2503,7 +2813,7 @@ static NSArray<NSArray<NSString *> *> *RowsForUnitInput(NSString *payload) {
     definitions = charge; definitionCount = sizeof(charge) / sizeof(charge[0]);
     dimension = STUnitCharge;
   } else {
-    return @[@[@"单位不支持", @"长度、质量、体积、温度、压力、电气或货币单位"]];
+    return @[@[@"单位不支持", @"长度、面积、容量、质量、体积、温度、压力、电气或货币单位"]];
   }
 
   NSMutableArray<NSArray<NSString *> *> *rows = [NSMutableArray array];
@@ -2532,14 +2842,23 @@ static NSArray<NSArray<NSString *> *> *RowsForUnitInput(NSString *payload) {
   if (!foundInput) return @[@[@"单位不支持", inputUnit]];
   if (!isfinite(baseValue))
     return @[@[@"数值超出范围", @"请缩小输入数值"]];
+  if (dimension == STUnitArea) {
+    [rows addObject:@[@"正方形边长",
+        [NSString stringWithFormat:@"%@ m", UtilityNumber(sqrt(baseValue))]]];
+  } else if (dimension == STUnitCubicVolume) {
+    [rows addObject:@[@"立方体边长",
+        [NSString stringWithFormat:@"%@ m", UtilityNumber(cbrt(baseValue))]]];
+  }
   for (size_t index = 0; index < definitionCount; ++index) {
     double converted = baseValue / definitions[index].factor;
     if (!isfinite(converted))
       return @[@[@"数值超出范围", @"请缩小输入数值"]];
     NSString *label = [NSString stringWithFormat:@"%@ (%@)",
         definitions[index].name, definitions[index].symbol];
-    NSString *result = [NSString stringWithFormat:@"%@ %@",
-        UtilityNumber(converted), definitions[index].symbol];
+    NSString *result = dimension == STUnitMagnitude &&
+        [(NSString *)definitions[index].symbol isEqualToString:@"亿"]
+        ? [NSString stringWithFormat:@"%@亿", UtilityNumber(converted)]
+        : [NSString stringWithFormat:@"%@ %@", UtilityNumber(converted), definitions[index].symbol];
     [rows addObject:@[label, result]];
   }
   if (dimension == STUnitPressure) {
@@ -2557,6 +2876,8 @@ static NSArray<NSArray<NSString *> *> *RowsForQuickConversions(double value);
 
 static NSArray<NSArray<NSString *> *> *RowsForUnitQuery(void) {
   NSString *payload = UtilityPayload(query_text, @"conv");
+  NSArray *dateTimeRows = RowsForUTCDateTimeConversion(payload);
+  if (dateTimeRows) return dateTimeRows;
   NSScanner *scanner = [NSScanner scannerWithString:payload ?: @""];
   scanner.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
   double value = 0;
@@ -3346,13 +3667,14 @@ static CGFloat QueryCandidateCommentTabWidth(NSFont *font) {
 static CGFloat QueryCandidateRowPadding(void) { return 10; }
 
 static NSString *QueryVisibleInput(NSString *query, NSString *preedit) {
-  if (!query.length) return @"u";
+  NSString *prefix = query_committed_prefix ?: @"";
+  if (!query.length) return [@"u" stringByAppendingString:prefix];
   BOOL containsNonLetters = [query rangeOfCharacterFromSet:
       [NSCharacterSet characterSetWithCharactersInString:
           @"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"].invertedSet]
       .location != NSNotFound;
   NSString *composition = containsNonLetters || !preedit.length ? query : preedit;
-  return [@"u" stringByAppendingString:composition];
+  return [NSString stringWithFormat:@"u%@%@", prefix, composition];
 }
 
 static CGFloat QueryPanelWidth(CGFloat desiredWidth, CGFloat availableWidth) {
@@ -3874,6 +4196,26 @@ static void ToggleQueryHelp(void) {
   ShowQueryContext();
 }
 
+static void ToggleQueryTranslationExpansion(void) {
+  if (!query_active || !query_panel.visible || query_help_visible ||
+      query_search_feedback || IsKeywordInputMode()) return;
+  NSString *candidate = SelectedQueryCandidate();
+  if (!candidate.length) {
+    SetQueryBridgeStatus(@"translation expansion: no selected candidate");
+    return;
+  }
+  BOOL expanding = ![query_translation_expanded_candidate isEqualToString:candidate];
+  query_translation_expanded_candidate =
+      [query_translation_expanded_candidate isEqualToString:candidate] ? nil :
+      [candidate copy];
+  SetQueryBridgeStatus(expanding ? @"translation expansion: expanded" :
+                                  @"translation expansion: collapsed");
+  // Recreate the private Rime session to force the Lua filter to read the
+  // expansion property during composition; set_input on an unchanged string
+  // does not reliably rerun the filter.
+  if (!RebuildQuerySession()) ShowQueryContext();
+}
+
 static void CopySelectedQueryComment(void) {
   ResetQueryRepeatAction();
   if (!query_active || !query_panel) return;
@@ -4018,7 +4360,8 @@ static BOOL HandleQueryRepeatAction(unichar character, BOOL autorepeat) {
   }
 
   ResetQueryRepeatAction();
-  NSString *candidate = query_text.length ? FirstActionableQueryCandidate() : nil;
+  NSString *candidate = (query_text.length || query_committed_prefix.length) ?
+      FirstActionableQueryCandidate() : nil;
   if (candidate.length) {
     query_repeat_action_character = character;
     query_repeat_action_count = 1;
@@ -4105,11 +4448,11 @@ static NSArray<NSArray<NSString *> *> *QueryHelpEntries(void) {
   NSString *newsActionHelp = @"公开版不执行动作（触发按键会被吞掉）";
 #endif
   NSArray<NSArray<NSString *> *> *entries = @[
+    @[@"⇧^", @"展开或收起当前候选的全部翻译和音标；再按一次收起"],
     @[@"⌃T", @"开启或关闭候选翻译"],
     @[@"⌃P", @"朗读当前候选的译文"],
     @[@"⌃Y", @"上屏当前候选的译文"],
-    @[@"⇧^", @"展开或收起当前候选的完整翻译"],
-    @[@"⇧P", @"开启或关闭音标显示"],
+    @[@"⌃⇧P", @"在候选列表中切换音标显示"],
     @[@"⌃G", [NSString stringWithFormat:@"%@ 搜索当前候选", defaultEngine]],
     @[@"⌃B", [NSString stringWithFormat:@"%@ 搜索当前候选", secondaryEngine]],
     @[@"ggg / bbb", @"搜索首候选（默认／第二引擎）"],
@@ -4117,17 +4460,19 @@ static NSArray<NSArray<NSString *> *> *QueryHelpEntries(void) {
     @[@"ppp", @"朗读首候选译文"],
     @[@"nnn", newsActionHelp],
     @[@"⌘C", @"复制当前结果信息"],
-    @[@"空格", @"复制当前候选词；取色时选定颜色或重新取色"],
+    @[@"空格", @"拼音模式空格选中候选；工具模式复制候选词；取色时选定颜色或重新取色"],
+    @[@"1–9", @"拼音候选选字；选中后可继续输入下一段拼音"],
     @[@"ucolorRRGGBB / rgb(...) ", @"支持省略 #；方向键选格式，⌘C复制颜色值"],
     @[@"utime时间戳", @"转换 Unix 秒／毫秒；不带参数时显示输入时刻快照"],
     @[@"utime时区／城市", @"支持城市拼音，例如：niuyue、dongjing"],
+    @[@"utime UTC 日期时间", @"输入 Oct 8, 07:00 UTC；未写年份时按当前 UTC 年解析"],
     @[@"udate日期", @"8 位日期可直接换算；双日期用 .、- 或空格分隔"],
     @[@"umaxwidth数字", @"设置 U 面板最大宽度（200–2000 pt，默认 400）"],
     @[@"层高设置", @"ufloorheight3.2（3.2:层高；可设置范围2-12米；默认3米）"],
     @[@"uconv2.6mp1 / uconv2.6mpa1", @"末尾类别码：1一类高层公共建筑；2二类高层公共建筑／多层公共建筑；3其他"],
     @[@"消防静压默认设置", @"ufiredefault1-0.15 设置类别1静压MPa；类别2默认0.07；类别3默认0.01（用户参考值）"],
     @[@"u<语言>", @"按 u<语言> 设置界面语言，例如 ulangen / ulangko / ulangja / ulangtw"],
-    @[@"uconv5 / uconv5mi / uconv100rmb", @"支持压力、质量、电气及货币换算"],
+    @[@"uconv5 / uconv5mi / uconv100rmb", @"支持长度、面积、数量级、压力、质量、电气及货币换算"],
     @[@"颜色取色时 ←↑↓→", @"将采样点移动一个物理像素；按空格选色"],
     @[@"数字和标点", @"直接输入并显示；8 位日期自动进入日期换算"],
     @[@"↑ / ↓", @"移动选择候选词或帮助条目；到页边缘自动跨页"],
@@ -4206,11 +4551,16 @@ static void LoadSquirrelFonts(STQueryBridgeViewV4 *view) {
 
 static void HideQueryPanel(void) {
   BOOL was_active = query_active;
+  if (query_api && query_session && query_api->set_property)
+    query_api->set_property(query_session, "_translation_expanded_text", "");
+  query_translation_expanded_candidate = nil;
+  query_translation_last_highlighted_candidate = nil;
   query_active = NO;
   query_prefix_armed = YES;
   query_help_visible = NO;
   query_help_selected = 0;
   query_phone_prefix_active = NO;
+  query_committed_prefix = nil;
   query_cache_refresh_pending = NO;
   query_panel_position_pinned = NO;
   query_time_snapshot = nil;
@@ -4334,6 +4684,17 @@ static void ShowQueryContext(void) {
                       (NSInteger)candidates.count - 1);
   } else {
     input = QueryVisibleInput(query_text, input);
+    if (query_committed_prefix.length) {
+      if (!query_text.length) {
+        candidates = [NSMutableArray arrayWithObject:query_committed_prefix];
+        comments = [NSMutableArray arrayWithObject:@""];
+        highlighted = 0;
+      } else {
+        for (NSUInteger index = 0; index < candidates.count; ++index)
+          candidates[index] = [query_committed_prefix
+              stringByAppendingString:candidates[index]];
+      }
+    }
   }
   if (query_search_feedback) {
     candidates = [NSMutableArray arrayWithObject:query_search_feedback];
@@ -4368,6 +4729,28 @@ static void ShowQueryContext(void) {
       SquirrelQueryTranslationRequest(word.UTF8String, target.UTF8String,
           (uint64_t)query_utility_generation, QueryTranslationDidFinish, NULL);
     }
+  }
+  if (!utilityMode && !query_help_visible && !query_search_feedback) {
+    NSString *selectedCandidate = highlighted >= 0 &&
+        highlighted < (NSInteger)candidates.count ?
+        candidates[(NSUInteger)highlighted] : nil;
+    if (query_translation_last_highlighted_candidate.length &&
+        ![query_translation_last_highlighted_candidate
+            isEqualToString:selectedCandidate]) {
+      if (query_translation_expanded_candidate && query_api && query_session &&
+          query_api->set_property)
+        query_api->set_property(query_session, "_translation_expanded_text", "");
+      query_translation_expanded_candidate = nil;
+    }
+    query_translation_last_highlighted_candidate = [selectedCandidate copy];
+    for (NSUInteger index = 0; index < comments.count; ++index) {
+      if ([candidates[index] isEqualToString:query_translation_expanded_candidate])
+        continue;
+      comments[index] = CollapsedTranslationComment(comments[index]);
+    }
+  } else {
+    query_translation_last_highlighted_candidate = nil;
+    query_translation_expanded_candidate = nil;
   }
   NSString *helpPageIndicator = nil;
   if (utilityMode && !query_help_visible && !query_search_feedback) {
@@ -4506,6 +4889,80 @@ static BOOL ProcessQueryKey(int keycode) {
   return handled;
 }
 
+static BOOL IsASCIIPinyinBuffer(NSString *value) {
+  if (!value.length) return NO;
+  for (NSUInteger index = 0; index < value.length; ++index) {
+    unichar character = [value characterAtIndex:index];
+    if (!((character >= 'a' && character <= 'z') ||
+          (character >= 'A' && character <= 'Z')))
+      return NO;
+  }
+  return YES;
+}
+
+static BOOL ContainsHanCharacter(NSString *value) {
+  for (NSUInteger index = 0; index < value.length; ++index) {
+    unichar character = [value characterAtIndex:index];
+    if ((character >= 0x3400 && character <= 0x4DBF) ||
+        (character >= 0x4E00 && character <= 0x9FFF) ||
+        (character >= 0xF900 && character <= 0xFAFF))
+      return YES;
+  }
+  return NO;
+}
+
+static BOOL SelectQueryPinyinCandidate(NSInteger index) {
+  if (!query_active || !query_api || !query_session ||
+      IsKeywordInputMode() || query_help_visible || query_search_feedback)
+    return NO;
+  RimeContext_stdbool context = {0};
+  RIME_STRUCT_INIT(RimeContext_stdbool, context);
+  if (!query_api->get_context(query_session, &context)) return NO;
+  if (index < 0) index = context.menu.highlighted_candidate_index;
+  NSString *fallbackCandidate = nil;
+  BOOL hasComposition = context.composition.length > 0;
+  if (index >= 0 && index < context.menu.num_candidates &&
+      context.menu.candidates && context.menu.candidates[index].text)
+    fallbackCandidate = [NSString stringWithUTF8String:
+        context.menu.candidates[index].text];
+  NSInteger globalIndex = MAX(0, context.menu.page_no) *
+      MAX(1, context.menu.page_size) + (NSInteger)index;
+  query_api->free_context(&context);
+  if (!hasComposition || !ContainsHanCharacter(fallbackCandidate)) return NO;
+
+  BOOL selected = NO;
+  if (RIME_PROVIDED(query_api, select_candidate_on_current_page))
+    selected = query_api->select_candidate_on_current_page(query_session,
+                                                            (size_t)index);
+  if (!selected && RIME_PROVIDED(query_api, select_candidate))
+    selected = query_api->select_candidate(query_session, (size_t)globalIndex);
+  if (!selected) return NO;
+
+  NSString *committed = nil;
+  if (RIME_PROVIDED(query_api, get_commit)) {
+    RimeCommit commit = {0};
+    RIME_STRUCT_INIT(RimeCommit, commit);
+    if (query_api->get_commit(query_session, &commit) && commit.text)
+      committed = [NSString stringWithUTF8String:commit.text];
+    if (RIME_PROVIDED(query_api, free_commit))
+      query_api->free_commit(&commit);
+  }
+  if (!ContainsHanCharacter(committed)) committed = fallbackCandidate;
+  if (!ContainsHanCharacter(committed)) return NO;
+
+  if (!query_committed_prefix)
+    query_committed_prefix = [NSMutableString string];
+  [query_committed_prefix appendString:committed];
+  query_text = [NSMutableString string];
+  query_translation_expanded_candidate = nil;
+  query_translation_last_highlighted_candidate = nil;
+  query_utility_highlighted = 0;
+  query_last_key_time = CFAbsoluteTimeGetCurrent();
+  AdvanceQueryGeneration();
+  if (!RebuildQuerySession()) ShowQueryContext();
+  return YES;
+}
+
 static void ConfigureQuerySession(RimeSessionId session) {
   if (query_api->set_option)
     query_api->set_option(session, "ascii_mode", NO);
@@ -4561,6 +5018,9 @@ static BOOL RebuildQuerySession(void) {
   // Query sessions are independent of the user's active Rime context. Keep
   // this private surface in Chinese mode even if the saved default is ASCII.
   ConfigureQuerySession(replacement);
+  if (query_api->set_property)
+    query_api->set_property(replacement, "_translation_expanded_text",
+        query_translation_expanded_candidate.UTF8String ?: "");
   RimeSessionId previous = query_session;
   query_session = replacement;
   // set_input avoids depending on a synthetic `u` key being accepted by the
@@ -4656,10 +5116,18 @@ static void ScheduleFireStaticPressureDefaultCommand(void) {
 
 static void RemoveLastQueryCharacter(void) {
   ResetQueryRepeatAction();
+  if (query_api && query_session && query_api->set_property)
+    query_api->set_property(query_session, "_translation_expanded_text", "");
+  query_translation_expanded_candidate = nil;
+  query_translation_last_highlighted_candidate = nil;
   if (query_text.length) {
     NSRange lastCharacter = [query_text
         rangeOfComposedCharacterSequenceAtIndex:query_text.length - 1];
     [query_text deleteCharactersInRange:lastCharacter];
+  } else if (query_committed_prefix.length) {
+    NSRange lastCharacter = [query_committed_prefix
+        rangeOfComposedCharacterSequenceAtIndex:query_committed_prefix.length - 1];
+    [query_committed_prefix deleteCharactersInRange:lastCharacter];
   }
   if (!query_text.length) {
     // Keep the prefix panel available for another query after deleting the
@@ -4701,8 +5169,16 @@ static void PasteQueryText(void) {
   ResetQueryRepeatAction();
   query_search_feedback = nil;
   query_search_feedback_title = nil;
+  if (IsASCIIPinyinBuffer(query_text) && !IsKeywordInputMode())
+    SelectQueryPinyinCandidate(-1);
+  if (query_api && query_session && query_api->set_property)
+    query_api->set_property(query_session, "_translation_expanded_text", "");
+  query_translation_expanded_candidate = nil;
+  query_translation_last_highlighted_candidate = nil;
   [query_text appendString:normalized];
   query_phone_prefix_active = IsDirectPhoneQueryText(query_text);
+  if (query_committed_prefix.length && IsKeywordInputMode())
+    [query_committed_prefix setString:@""];
   query_utility_highlighted = 0;
   query_last_key_time = CFAbsoluteTimeGetCurrent();
   AdvanceQueryGeneration();
@@ -4783,6 +5259,9 @@ static BOOL StartQuery(void) {
     return NO;
   }
   query_text = [NSMutableString string];
+  query_committed_prefix = [NSMutableString string];
+  query_translation_expanded_candidate = nil;
+  query_translation_last_highlighted_candidate = nil;
   // Read the deployed (already patched/imported) schema once per opening, not
   // on every keystroke or asynchronous repaint. A newly deployed config takes
   // effect the next time the U panel opens.
@@ -4941,6 +5420,12 @@ static CGEventRef QueryEventTap(CGEventTapProxy proxy, CGEventType type,
       query_help_keyup_pending = NO;
       return NULL;
     }
+    if (released == query_translation_expand_keyup_keycode &&
+        query_translation_expand_keyup_pending) {
+      query_translation_expand_keyup_pending = NO;
+      query_translation_expand_keyup_keycode = 0;
+      return NULL;
+    }
     if (released < 64 &&
         (query_number_keyup_pending & (UINT64_C(1) << released))) {
       query_number_keyup_pending &= ~(UINT64_C(1) << released);
@@ -4980,6 +5465,26 @@ static CGEventRef QueryEventTap(CGEventTapProxy proxy, CGEventType type,
   NSUInteger flags = CGEventGetFlags(event);
   CGKeyCode keycode = (CGKeyCode)CGEventGetIntegerValueField(
       event, kCGKeyboardEventKeycode);
+  UniChar shortcutCharacters[4] = {0};
+  UniCharCount shortcutLength = 0;
+  CGEventKeyboardGetUnicodeString(event, 4, &shortcutLength, shortcutCharacters);
+  BOOL isCaretKey = (shortcutLength > 0 && shortcutCharacters[0] == '^') ||
+      keycode == kVK_ANSI_6;
+  if (query_active && isCaretKey && (flags & kCGEventFlagMaskShift) &&
+      !(flags & (kCGEventFlagMaskCommand | kCGEventFlagMaskControl |
+                 kCGEventFlagMaskAlternate)) &&
+      !query_help_visible && !IsKeywordInputMode()) {
+    query_translation_expand_keyup_pending = YES;
+    query_translation_expand_keyup_keycode = keycode;
+    SetQueryBridgeStatus(SelectedQueryCandidate().length ?
+        @"translation expansion: shortcut received" :
+        @"translation expansion: shortcut received without candidate");
+    if (!CGEventGetIntegerValueField(event, kCGKeyboardEventAutorepeat))
+      dispatch_async(dispatch_get_main_queue(), ^{
+        ToggleQueryTranslationExpansion();
+      });
+    return NULL;
+  }
   if (query_repeat_action_tail_keycode) {
     CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
     if (now > query_repeat_action_tail_deadline) {
@@ -5074,7 +5579,14 @@ static CGEventRef QueryEventTap(CGEventTapProxy proxy, CGEventType type,
       (flags & (kCGEventFlagMaskCommand | kCGEventFlagMaskControl |
                 kCGEventFlagMaskAlternate | kCGEventFlagMaskShift)) == 0) {
     query_space_keyup_pending = YES;
-    if (!(query_text.length == 8 && IsASCIIDigitString(query_text)) &&
+    if (query_text.length && !IsKeywordInputMode()) {
+      dispatch_async(dispatch_get_main_queue(), ^{
+        if (!SelectQueryPinyinCandidate(-1)) CopySelectedQueryCandidate();
+      });
+      return NULL;
+    }
+    if (!IsTimeQuery() &&
+        !(query_text.length == 8 && IsASCIIDigitString(query_text)) &&
         !query_phone_prefix_active &&
         UtilityPayload(query_text, @"phone") == nil) {
       dispatch_async(dispatch_get_main_queue(), ^{
@@ -5205,6 +5717,18 @@ static CGEventRef QueryEventTap(CGEventTapProxy proxy, CGEventType type,
   BOOL plainDigit = character >= '0' && character <= '9' &&
       !(flags & (kCGEventFlagMaskCommand | kCGEventFlagMaskControl |
                  kCGEventFlagMaskAlternate | kCGEventFlagMaskShift));
+  if (plainDigit && !keywordInput && IsASCIIPinyinBuffer(query_text)) {
+    if (keycode < 64)
+      query_number_keyup_pending |= UINT64_C(1) << keycode;
+    if (character >= '1' && character <= '9') {
+      NSUInteger candidateIndex = (NSUInteger)(character - '1');
+      dispatch_async(dispatch_get_main_queue(), ^{
+        ResetQueryRepeatAction();
+        SelectQueryPinyinCandidate(candidateIndex);
+      });
+    }
+    return NULL;
+  }
   BOOL asciiPunctuation = character >= 0x21 && character <= 0x7e &&
       !((character >= 'a' && character <= 'z') ||
         (character >= 'A' && character <= 'Z') ||
@@ -5213,21 +5737,30 @@ static CGEventRef QueryEventTap(CGEventTapProxy proxy, CGEventType type,
       [[NSCharacterSet punctuationCharacterSet] characterIsMember:character];
   BOOL dateSeparatorSpace = character == ' ' && query_text.length == 8 &&
       IsASCIIDigitString(query_text);
+  BOOL timeSeparatorSpace = character == ' ' &&
+      (IsTimeQuery() || IsUTCDateTimeConversionInput());
   BOOL phoneSeparatorSpace = character == ' ' &&
       (query_phone_prefix_active || UtilityPayload(query_text, @"phone") != nil);
   if ((character >= 'a' && character <= 'z') ||
       (keywordInput && ((character >= 0x21 && character <= 0x7e) ||
-                        character == 0x00b0)) || plainDigit ||
-      punctuation || dateSeparatorSpace || phoneSeparatorSpace) {
+      character == 0x00b0)) || plainDigit || punctuation ||
+      dateSeparatorSpace || timeSeparatorSpace || phoneSeparatorSpace) {
     if (plainDigit && keycode < 64)
       query_number_keyup_pending |= UINT64_C(1) << keycode;
-    if (dateSeparatorSpace || phoneSeparatorSpace) query_space_keyup_pending = YES;
+    if (dateSeparatorSpace || timeSeparatorSpace || phoneSeparatorSpace)
+      query_space_keyup_pending = YES;
     dispatch_async(dispatch_get_main_queue(), ^{
       if (HandleQueryRepeatAction(character, autorepeat)) return;
       query_search_feedback = nil;
       query_search_feedback_title = nil;
+      if (query_api && query_session && query_api->set_property)
+        query_api->set_property(query_session, "_translation_expanded_text", "");
+      query_translation_expanded_candidate = nil;
+      query_translation_last_highlighted_candidate = nil;
       [query_text appendFormat:@"%C", character];
       query_phone_prefix_active = IsDirectPhoneQueryText(query_text);
+      if (query_committed_prefix.length && IsKeywordInputMode())
+        [query_committed_prefix setString:@""];
       query_utility_highlighted = 0;
       query_last_key_time = CFAbsoluteTimeGetCurrent();
       AdvanceQueryGeneration();
@@ -5251,7 +5784,7 @@ static CGEventRef QueryEventTap(CGEventTapProxy proxy, CGEventType type,
       }
       BOOL inputSet = SetQueryInput(query_text);
       BOOL rawUtilityInput = plainDigit || punctuation || dateSeparatorSpace ||
-          phoneSeparatorSpace;
+          timeSeparatorSpace || phoneSeparatorSpace;
       if (!inputSet && !rawUtilityInput)
         inputSet = ProcessQueryKey((int)character);
       if (!inputSet && !rawUtilityInput) {

@@ -150,11 +150,12 @@ local function load_emoji_cache(context)
 end
 
 local emoji_requested = {}
-local function request_emoji_name(emoji, file)
+local function request_emoji_name(emoji, generation, request_scope, file)
     if not file then return false end
     local current = clock()
-    if not mark_request(emoji_requested, emoji, current) then return end
-    file:write((emoji:gsub("[\r\n\t]", " ")), "\t", tostring(current), "\n")
+    if not mark_request(emoji_requested, request_scope .. "\0" .. emoji, current) then return end
+    file:write((emoji:gsub("[\r\n\t]", " ")), "\t", tostring(current),
+               "\t\t\t\t", generation, "\n")
 end
 
 local function load_cache(context)
@@ -202,9 +203,9 @@ local function load_cache(context)
 end
 
 local function request_translation(word, target_language, allow_online_fallback,
-                                   phonetic_only, file)
+                                   phonetic_only, generation, request_scope, file)
     if not file then return false end
-    local request_key = target_language .. "\0" .. word
+    local request_key = request_scope .. "\0" .. target_language .. "\0" .. word
     local current = clock()
     local request_map
     if phonetic_only then
@@ -216,7 +217,8 @@ local function request_translation(word, target_language, allow_online_fallback,
     file:write((word:gsub("[\r\n\t]", " ")), "\t", target_language,
                "\t", tostring(current), "\t",
                allow_online_fallback == false and "0" or "1",
-               phonetic_only and "\tphonetic" or "", "\n")
+               "\t", phonetic_only and "phonetic" or "",
+               "\t", generation, "\n")
 end
 
 local function append_comment(base, value, separator)
@@ -338,6 +340,8 @@ end
 
 local function filter(input, env)
     local context = env.engine.context
+    local request_generation = context:get_property("_translation_input_generation") or ""
+    local request_scope = request_generation .. "\0" .. (context.input or "")
     local request_file
     local emoji_request_file
     local function queue_translation(word, target, allow_online_fallback, phonetic_only)
@@ -346,14 +350,16 @@ local function filter(input, env)
         end
         if request_file == false then return false end
         return request_translation(word, target, allow_online_fallback,
-                                   phonetic_only, request_file)
+                                   phonetic_only, request_generation,
+                                   request_scope, request_file)
     end
     local function queue_emoji_name(emoji)
         if emoji_request_file == nil then
             emoji_request_file = io.open(EMOJI_REQUEST_FILE, "a") or false
         end
         if emoji_request_file == false then return false end
-        return request_emoji_name(emoji, emoji_request_file)
+        return request_emoji_name(emoji, request_generation, request_scope,
+                                  emoji_request_file)
     end
     local function close_request_files()
         if request_file and request_file ~= false then request_file:close() end
@@ -519,8 +525,7 @@ local function filter(input, env)
                 local show_phonetic = phonetic_enabled and show_translation
                 local phonetic = show_phonetic and type(entry) == "table" and entry.phonetic or nil
                 if translation then
-                    local expand_current = expanded_text == candidate.text and
-                        selected_text == candidate.text
+                    local expand_current = expanded_text == candidate.text
                     local display_translation = strip_dictionary_labels(
                         local_translation_for_display(translation, expand_current))
                     local display_phonetic = local_phonetic_for_display(

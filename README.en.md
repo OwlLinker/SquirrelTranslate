@@ -31,8 +31,8 @@ These shortcuts work while the Squirrel candidate panel is visible. Normal text 
 | `⌃T` | Toggle candidate translation |
 | `⌃P` | Speak the selected translation; does nothing if it is not ready |
 | `⌃Y` | Commit the selected candidate's translation |
-| `⇧^` | Expand or collapse the full definition and phonetics |
-| `⇧P` | Toggle phonetic display |
+| `⇧^` | Show all translations and phonetics for the selected candidate; press again to collapse (input method and U panel) |
+| `⌃⇧P` | Toggle phonetic display in the candidate list |
 | `⌃G` / `⌃B` | Search the selected candidate with the default / secondary engine |
 | `⌘,` | Toggle shortcut help |
 
@@ -50,13 +50,13 @@ With the Squirrel Simplified Chinese input source active and focus outside an ed
 | `←` / `→`, `PageUp` / `PageDown` | Change page |
 | Active schema paging keys | Recognized `key_binder/bindings` are honored; `-` and `=` are not used for panel paging |
 | `⌘C` | Copy result information for the selected row |
-| Space | Copy the selected candidate; in color mode, confirm or resume sampling |
-| `⌘V` | Append clipboard text to the query |
+| Space | Select the highlighted Hanzi in pinyin mode; copy the candidate in tool mode; confirm or resume color sampling |
+| `⌘V` | Append clipboard text; with pinyin candidates, select the highlighted candidate first |
 | `⌘,` or lower-right `ⓘ` | Toggle help; use arrows to page/select within help |
 | `Esc` | Close help; in color mode close the magnifier first, then the panel |
 | Backspace | Delete the last query character |
 
-Digits and punctuation are query input, not candidate-selection keys. A valid 8-digit date starts date conversion automatically. Tool results show up to 9 rows per page. Candidate labels stay on one line while result text wraps; the panel sizes itself and has a default maximum width of 400 pt. Set it with `umaxwidth<number>` (200–2000 pt); it saves after about one second of inactivity.
+Digits typed immediately after `u` are query input. Once ordinary pinyin candidates appear, press `1`–`9` or Space to select Hanzi and continue typing the next syllable; `⌘V` appends after the selected Hanzi, `u`, or the current tool keyword/parameters. Digits after a tool keyword remain parameters. A valid 8-digit date starts date conversion automatically. Tool results show up to 9 rows per page. Candidate labels stay on one line while result text wraps; the panel sizes itself and has a default maximum width of 400 pt. Set it with `umaxwidth<number>` (200–2000 pt); it saves after about one second of inactivity.
 
 ### Candidate actions in the U panel
 
@@ -79,16 +79,22 @@ All commands begin with `u`. Type parameters directly after the keyword, without
 | Example | Function and result |
 | --- | --- |
 | `unihao` | Show Chinese candidates, translations, and phonetics using the query session's default Rime schema |
+| `ubeijing`, press `2`, then keep typing pinyin | Select a pinyin candidate with `1`–`9`; the chosen Hanzi stays after `u`, so you can type and select the next syllable. Digits typed immediately after `u` remain query input. |
 | `ucolor`, `uyanse` | Open the system color magnifier and results panel. Arrow keys move the sample point by one physical pixel; Space or click confirms the color and closes the magnifier. Space can resume sampling. No Screen Recording permission is used; macOS controls magnifier zoom. |
 | `ucolorRRGGBB`, `ucolor#RRGGBB` | Convert to HEX (with/without `#`), HEX with alpha, RGB(A), HSL(A), HSV(A); also accepts `rgb(255,0,0)` and `rgba(255,0,0,0.5)`. Arrows select a format; `⌘C` copies its value. |
 | `utime` | Show the time for the city/time zone configured on this Mac (for example, Beijing time or Tokyo time), UTC, and Unix timestamps, fixed to the instant the query was entered |
 | `utime1727683200`, `utime1727683200000` | Convert Unix seconds or milliseconds to date and time |
+| `utimeOct 8, 07:00 UTC` | Parse a UTC date and time; assumes the current UTC year when omitted. |
+| `uconvOct 17, 05:00 UTC` | Convert a UTC date and time to the system time zone, also showing UTC and Unix seconds; assumes the current UTC year when omitted. |
 | `utimeAsia/Tokyo` | Show the current time in a valid time zone |
 | `utimeniuyue`, `utimedongjing` | Look up New York or Tokyo time using city pinyin. The panel also shows this Mac's local city/time-zone time, with a named label such as Beijing time. City input accepts pinyin only; valid IANA time-zone IDs are also accepted. Other pinyin aliases include `lundun`, `luoshanji`, `jiujinshan`, `zhijiage`, `bali`, `shouer`, `xinjiapo`, `xianggang`, `taibei`, `xini`, `aokelan`, `beijing`, `shanghai`, and `dibai`. |
 | `udate20261002`, `udate2026-10-02` | Show days ago, days remaining, or today, plus start and end dates |
 | `udate20261001.20261002` | Show the day difference and start/end dates; separate dates with one `.`, `-`, or space |
 | `uconv5`, `uconv5.5` | Show common length, mass, temperature, volume, pressure, and electrical conversions; no source unit is guessed |
 | `uconv5mi`, `uconv72f`, `uconv5kg` | Convert within the specified unit category, such as length, mass, volume, or temperature |
+| `uconv3.3B`, `uconv2.7M` | Convert number scales: `K`, `M`, `B`, and `T` mean thousand, million, billion, and trillion (10³, 10⁶, 10⁹, 10¹²). Chinese results also include `亿` (10⁸), so `uconv2.7B` shows `27亿`. `B` means billion, not byte; lowercase `m` remains meter. |
+| `uconv50pingfang`, `uconv50m2` | Convert 50 m² to km², m², dm², and cm², and show the square's side length in meters. |
+| `uconv50lifang`, `uconv50m3` | Convert 50 m³ to km³, m³, dm³, cm³, liters, and milliliters, and show the cube's edge length in meters. |
 | `uconv1000pa`, `uconv1kpa`, `uconv1mpa`, `uconv760mmhg`, `uconv1kgf/cm2` | Pressure results include floor estimate, floor-height setting, and static-pressure settings. Floors are calculated directly from pressure and floor height without subtracting static pressure; this is not a fire-water supply prediction. A suffix `1` after `mp`/`mpa` means class I high-rise; `2` means class II high-rise/multistory; missing or other numeric suffixes mean other buildings (3). Only an explicit numeric suffix adds the category label to the estimate. |
 | `uconv3mH2O`, `uconv3floor` | Convert water-column height or floor count to theoretical pressure; default floor height is 3.0 m. This is not a prediction of a building's actual water supply. |
 | `uconv220v`, `uconv2a`, `uconv500w`, `uconv10kohm`, `uconv1kwh`, `uconv60hz`, `uconv100uf` | Convert voltage, current, power, resistance, energy, frequency, capacitance, inductance, and charge within each same-dimension category. No circuit formulas are inferred. SI symbols such as `mW`/`MW` and `mWh`/`MWh` remain case-sensitive. |

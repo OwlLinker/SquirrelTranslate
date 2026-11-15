@@ -233,7 +233,7 @@ if(BUILD_TESTING)
   set(_unit_test_source "")
   foreach(_anchors IN ITEMS
       "typedef NS_ENUM(NSInteger, PhoneInputStatus)|static BOOL IPv4QueryStatus"
-      "static NSString *UtilityNumber|static NSArray<NSArray<NSString *> *> *RowsForTimeQuery"
+      "static NSString *FormatDateForZone|static NSArray<NSArray<NSString *> *> *RowsForTimeQuery"
       "typedef NS_ENUM(NSInteger, STUnitDimension)|typedef struct {\n  __unsafe_unretained NSString *code"
       "static NSArray<NSArray<NSString *> *> *RowsForUnitInput|static NSArray<NSArray<NSString *> *> *RowsForQuickConversions"
       "static NSArray<NSArray<NSString *> *> *RowsForQuickConversions(double value) {|static BOOL MoveColorSampleCursor"

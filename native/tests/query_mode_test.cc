@@ -7,6 +7,14 @@ int main() {
   assert(CacheKey("en", "abc") != CacheKey("e", "nabc"));
   assert(CacheKey("en", "word") == std::string("en\0word", 7));
 
+  TranslationRequest old_request{"你好", "en"};
+  old_request.input_generation = 1;
+  TranslationRequest new_request = old_request;
+  new_request.input_generation = 2;
+  assert(RequestKey(old_request) != RequestKey(new_request));
+  old_request.emoji = new_request.emoji = true;
+  assert(RequestKey(old_request) != RequestKey(new_request));
+
   std::string decoded;
   size_t decoded_end = 0;
   assert(squirrel_translate_json::ParseStringAt(

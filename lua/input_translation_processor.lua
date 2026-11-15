@@ -130,7 +130,7 @@ local function settings(env)
         toggle_key = "Control+t",
         speak_key = "Control+p",
         commit_translation_key = "Control+y",
-        phonetic_toggle_key = "Shift+p",
+        phonetic_toggle_key = "Control+Shift+p",
         search_key = "Control+g",
         search_url = "https://www.google.com/search?q={query}",
         secondary_search_key = "Control+b",
@@ -275,14 +275,9 @@ local function processor(key, env)
         return kAccepted
     end
 
-    if key_matches(key, toggle_key) then
-        if key:release() then return kAccepted end
-        state.toggle()
-        context:refresh_non_confirmed_composition()
-        return kAccepted
-    end
-
-    if key_matches(key, phonetic_toggle_key) then
+    -- Keep the phonetic toggle off Shift+P so ordinary uppercase P input is
+    -- never intercepted by this shortcut.
+    if key_matches(key, phonetic_toggle_key) and context:has_menu() then
         if key:release() then return kAccepted end
         state.toggle_phonetic()
         context:refresh_non_confirmed_composition()
@@ -292,6 +287,13 @@ local function processor(key, env)
     if not context:has_menu() then return kNoop end
     local candidate = context:get_selected_candidate()
     if not candidate or not candidate.text or candidate.text == "" then return kNoop end
+
+    if key_matches(key, toggle_key) then
+        if key:release() then return kAccepted end
+        state.toggle()
+        context:refresh_non_confirmed_composition()
+        return kAccepted
+    end
 
     if key:repr() == show_all_hints_key and key:release() then
         return kAccepted
