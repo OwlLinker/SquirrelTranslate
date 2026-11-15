@@ -41,6 +41,7 @@ typedef NSDictionary<NSString *, NSString *> LocalizedStrings;
   if (self) {
     _currentLanguage = UILanguageSimplifiedChinese; // 默认
     _numberFormatter = [[NSNumberFormatter alloc] init];
+    [self initializeStringTables];
   }
   return self;
 }
