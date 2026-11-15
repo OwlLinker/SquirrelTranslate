@@ -85,6 +85,7 @@ NSString * const kCurrencyUnitEUR = @"eur";
 NSString * const kCurrencyUnitJPY = @"jpy";
 NSString * const kCurrencyUnitGBP = @"gbp";
 NSString * const kCurrencyUnitHKD = @"hkd";
+NSString * const kCurrencyUnitVND = @"vnd";
 
 #pragma mark - Unit Registration
 
@@ -585,4 +586,12 @@ static void RegisterCurrencyUnits(UnitParser *parser) {
                                            category:UnitCategoryCurrency 
                                         baseFactor:1.0]
             withAliases:@[@"HKD", @"港币", @"hk", @"HK"]];
+  
+  // 越南盾
+  [parser registerUnit:[[UnitInfo alloc] initWithKey:@"vnd" 
+                                              symbol:@"₫" 
+                                        chineseName:@"越南盾" 
+                                           category:UnitCategoryCurrency 
+                                        baseFactor:1.0]
+            withAliases:@[@"VND", @"越南盾", @"越南", @"vn", @"VN", @"₫"]];
 }

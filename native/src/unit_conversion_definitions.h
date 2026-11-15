@@ -82,5 +82,6 @@ extern NSString * const kCurrencyUnitEUR;
 extern NSString * const kCurrencyUnitJPY;
 extern NSString * const kCurrencyUnitGBP;
 extern NSString * const kCurrencyUnitHKD;
+extern NSString * const kCurrencyUnitVND;
 
 NS_ASSUME_NONNULL_END
