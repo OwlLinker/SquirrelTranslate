@@ -3,15 +3,9 @@
 // 管理用户设置：层高、消防等级、首选单位等
 
 #import <Foundation/Foundation.h>
+#import "pressure_conversion.h"
 
 NS_ASSUME_NONNULL_BEGIN
-
-/// 消防压力类别
-typedef NS_ENUM(NSInteger, FirePressureCategory) {
-  FirePressureCategoryOther = 3,      // 其他建筑（默认）
-  FirePressureCategoryClass1 = 1,     // 一类高层公共建筑
-  FirePressureCategoryClass2 = 2,     // 二类高层公共建筑及多层公共建筑
-};
 
 /// 单位转换配置类
 @interface UnitConversionPreferences : NSObject
