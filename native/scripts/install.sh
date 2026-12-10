@@ -16,8 +16,12 @@ target="$squirrel_app/Contents/Frameworks/rime-plugins/librime-translation-refre
 target_query_bridge="$squirrel_app/Contents/Frameworks/rime-plugins/libsquirrel-query-bridge.dylib"
 target_phone_data="$squirrel_app/Contents/Frameworks/rime-plugins/phone-region-phone.dat"
 target_phone_license="$squirrel_app/Contents/Frameworks/rime-plugins/phone-region-LICENSE.txt"
+target_identity_regions="$squirrel_app/Contents/Frameworks/rime-plugins/china-id-regions.tsv"
+target_identity_regions_license="$squirrel_app/Contents/Frameworks/rime-plugins/china-id-regions-LICENSE.txt"
 phone_data="$project_dir/resources/phone-region-phone.dat"
 phone_license="$project_dir/resources/phone-region-LICENSE.txt"
+identity_regions="$project_dir/resources/china-id-regions.tsv"
+identity_regions_license="$project_dir/resources/china-id-regions-LICENSE.txt"
 lua_filter_source="$project_root/lua/input_translation_filter.lua"
 lua_filter_target="$HOME/Library/Rime/lua/input_translation_filter.lua"
 lua_processor_source="$project_root/lua/input_translation_processor.lua"
@@ -61,8 +65,9 @@ if [ ! -x "$url_helper" ]; then
 fi
 
 if [ "$install_query_bridge" = "1" ]; then
-  if [ ! -f "$phone_data" ] || [ ! -f "$phone_license" ]; then
-    echo "Missing phone region database: $phone_data" >&2
+  if [ ! -f "$phone_data" ] || [ ! -f "$phone_license" ] ||
+     [ ! -f "$identity_regions" ] || [ ! -f "$identity_regions_license" ]; then
+    echo "Missing local region data required by the query bridge." >&2
     exit 1
   fi
 fi
@@ -89,10 +94,12 @@ if [ "$install_query_bridge" = "1" ]; then
   sudo install -m 755 "$query_bridge" "$target_query_bridge"
   sudo install -m 644 "$phone_data" "$target_phone_data"
   sudo install -m 644 "$phone_license" "$target_phone_license"
+  sudo install -m 644 "$identity_regions" "$target_identity_regions"
+  sudo install -m 644 "$identity_regions_license" "$target_identity_regions_license"
   mkdir -p "$HOME/Library/Rime"
   touch "$HOME/Library/Rime/input_translation.query_bridge.enabled"
 else
-  sudo rm -f "$target_query_bridge" "$target_phone_data" "$target_phone_license"
+  sudo rm -f "$target_query_bridge" "$target_phone_data" "$target_phone_license" "$target_identity_regions" "$target_identity_regions_license"
   rm -f "$HOME/Library/Rime/input_translation.query_bridge.enabled"
 fi
 if [ "$install_injector" = "1" ]; then

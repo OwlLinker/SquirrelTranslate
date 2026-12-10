@@ -28,6 +28,7 @@ final class SquirrelInputController: IMKInputController {
   private var chordDuration: TimeInterval = 0
   private var currentApp: String = ""
   private var consumedHelpKeyUp: (keyCode: UInt16, at: TimeInterval)?
+  private var pendingStandaloneCommand = false
 
   // swiftlint:disable:next cyclomatic_complexity
   override func handle(_ event: NSEvent!, client sender: Any!) -> Bool {
@@ -53,6 +54,19 @@ final class SquirrelInputController: IMKInputController {
 
     switch event.type {
     case .flagsChanged:
+      let commandPressed = changes.contains(.command) && modifiers.contains(.command)
+      let commandReleased = changes.contains(.command) && !modifiers.contains(.command)
+      let otherModifierChanged = !changes.intersection([.shift, .control, .option]).isEmpty
+      if commandPressed {
+        pendingStandaloneCommand = hasCandidateMenu() && !otherModifierChanged
+      } else if pendingStandaloneCommand && otherModifierChanged {
+        pendingStandaloneCommand = false
+      }
+      let commitForStandaloneCommand = pendingStandaloneCommand && commandReleased
+      if commandReleased {
+        pendingStandaloneCommand = false
+      }
+
       if lastModifiers == modifiers {
         handled = true
         break
@@ -92,8 +106,13 @@ final class SquirrelInputController: IMKInputController {
 
       lastModifiers = modifiers
       rimeUpdate()
+      if commitForStandaloneCommand && hasCandidateMenu() {
+        commitTranslationForStandaloneCommand()
+      }
 
     case .keyDown:
+      pendingStandaloneCommand = false
+
       let isHelpShortcut = event.charactersIgnoringModifiers == "," &&
           modifiers.contains(.command) &&
           modifiers.intersection([.control, .option, .shift]).isEmpty &&
@@ -140,6 +159,21 @@ final class SquirrelInputController: IMKInputController {
     }
 
     return handled
+  }
+
+  private func commitTranslationForStandaloneCommand() {
+    let keycode = UInt32("y".unicodeScalars.first!.value)
+    _ = processKey(keycode, modifiers: kSuperMask.rawValue)
+    _ = processKey(keycode, modifiers: kSuperMask.rawValue | kReleaseMask.rawValue)
+    rimeUpdate()
+  }
+
+  private func hasCandidateMenu() -> Bool {
+    guard session != 0, rimeAPI.find_session(session) else { return false }
+    var context = RimeContext_stdbool.rimeStructInit()
+    guard rimeAPI.get_context(session, &context) else { return false }
+    defer { _ = rimeAPI.free_context(&context) }
+    return context.menu.num_candidates > 0
   }
 
   func selectCandidate(_ index: Int) -> Bool {

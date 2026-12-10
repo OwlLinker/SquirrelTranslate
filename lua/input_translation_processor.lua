@@ -11,6 +11,7 @@ local OPEN_URL_HELPER = RUNTIME_DIR .. "/bin/squirrel-open-url"
 local SHOW_ALL_HINTS_PROPERTY = shortcut_help.visible_property
 local SHOW_ALL_HINTS_INPUT_PROPERTY = shortcut_help.input_property
 local HELP_PAGE_PROPERTY = shortcut_help.page_property
+local COMMIT_TRANSLATION_KEYUP_PROPERTY = "_translation_commit_keyup_pending"
 -- Kept as a synthetic session tag for compatibility with deployed Lua configs;
 -- no Input Bar application is installed or launched.
 local QUERY_CLIENT_APP = "org.owllinker.SquirrelTranslate.InputBar"
@@ -39,6 +40,22 @@ local function load_translation(text, target)
     end
     file:close()
     return nil
+end
+
+local function first_translation(value)
+    if not value then return nil end
+    value = value:gsub("【[^】]*】", "")
+        :gsub("^%s+", "")
+        :gsub("%s+$", "")
+    local separator = value:find(";", 1, true)
+    local fullwidth_separator = value:find("；", 1, true)
+    if not separator or (fullwidth_separator and fullwidth_separator < separator) then
+        separator = fullwidth_separator
+    end
+    if separator then
+        value = value:sub(1, separator - 1):gsub("^%s+", ""):gsub("%s+$", "")
+    end
+    return value ~= "" and value or nil
 end
 
 local function request_speech(text)
@@ -113,6 +130,10 @@ local function key_matches(key, configured_repr)
     return repr == configured_repr or canonical_key_repr(repr) == canonical_key_repr(configured_repr)
 end
 
+local function is_translation_commit_key(key, configured_repr)
+    return key_matches(key, configured_repr) or key_matches(key, "Control+y")
+end
+
 local function clear_composition(context)
     context:clear()
     -- 某些 Rime 方案会先关闭 menu，再保留未确认组合；再次调用专用
@@ -129,7 +150,7 @@ local function settings(env)
     local result = {
         toggle_key = "Control+t",
         speak_key = "Control+p",
-        commit_translation_key = "Control+y",
+        commit_translation_key = "Super+y",
         phonetic_toggle_key = "Control+Shift+p",
         search_key = "Control+g",
         search_url = "https://www.google.com/search?q={query}",
@@ -223,6 +244,32 @@ local function processor(key, env)
     else
         env.query_panel_prefix_pending = false
     end
+
+    if is_translation_commit_key(key, commit_translation_key) then
+        if key:release() then
+            if context:get_property(COMMIT_TRANSLATION_KEYUP_PROPERTY) == "1" then
+                context:set_property(COMMIT_TRANSLATION_KEYUP_PROPERTY, "")
+                return kAccepted
+            end
+            return kNoop
+        end
+
+        if not context:has_menu() then return kNoop end
+        local selected = context:get_selected_candidate()
+        if not selected or not selected.text or selected.text == "" then
+            return kNoop
+        end
+        local target = translation_target(selected.text, target_language)
+        local translation = first_translation(load_translation(selected.text, target))
+        if not translation then return kNoop end
+
+        context:set_property(COMMIT_TRANSLATION_KEYUP_PROPERTY, "1")
+        env.engine:commit_text(translation)
+        context:clear()
+        state.set_composition_visible(false)
+        return kAccepted
+    end
+
     state.set_composition_visible(context:has_menu())
     local help_input = context:get_property(SHOW_ALL_HINTS_INPUT_PROPERTY) or ""
     if help_input ~= "" and
@@ -332,17 +379,6 @@ local function processor(key, env)
         local translation = load_translation(candidate.text, target)
         if not translation then return kAccepted end
         request_speech(translation)
-        return kAccepted
-    end
-
-    if key_matches(key, commit_translation_key) then
-        if key:release() then return kAccepted end
-        local target = translation_target(candidate.text, target_language)
-        local translation = load_translation(candidate.text, target)
-        if not translation then return kAccepted end
-        env.engine:commit_text(translation)
-        context:clear()
-        state.set_composition_visible(false)
         return kAccepted
     end
 

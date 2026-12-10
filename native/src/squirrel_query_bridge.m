@@ -73,6 +73,7 @@ static NSArray<NSArray<NSString *> *> *query_currency_rows;
 static NSMutableDictionary<NSString *, NSDictionary *> *query_currency_rate_cache;
 static NSUInteger query_utility_generation;
 static NSData *query_phone_data;
+static NSDictionary<NSString *, NSArray<NSString *> *> *query_identity_regions;
 static BOOL query_phone_prefix_active;
 static NSInteger query_utility_highlighted;
 static NSString *query_search_feedback;
@@ -85,6 +86,8 @@ static unichar query_repeat_action_character;
 static NSUInteger query_repeat_action_count;
 static NSString *query_repeat_action_base_text;
 static NSString *query_repeat_action_candidate;
+static NSString *query_repeat_action_search_text;
+static NSString *query_last_pasted_text;
 static CGKeyCode query_repeat_action_tail_keycode;
 static CFAbsoluteTime query_repeat_action_tail_deadline;
 typedef NS_ENUM(NSUInteger, STQueryTranslationAction) {
@@ -391,6 +394,13 @@ static NSString *LocalizedQueryText(NSString *text) {
         @"本地 IP": @"Local IP", @"公网 IP": @"Public IP", @"IP 地址查询": @"IP lookup",
         @"输入 IPv4 地址": @"Enter an IPv4 address", @"号码归属地": @"Phone region",
         @"座机归属地": @"Landline region", @"号码格式不正确": @"Invalid phone number",
+        @"身份证地区": @"ID region", @"身份证性别": @"ID sex",
+        @"出生日期": @"Date of birth", @"年龄": @"Age",
+        @"身份证号码格式不正确": @"Invalid ID number", @"地区码未收录": @"Region code unavailable",
+        @"输入完整18位身份证号码": @"Enter a complete 18-digit ID number",
+        @"身份证查询只在本机处理；地区数据可能未覆盖旧行政区划码": @"ID is processed locally; region data may not include older administrative codes",
+        @"usfz + 18位号码": @"usfz + 18-digit ID", @"查询18位身份证号码的地区、身份证性别、出生日期和年龄；仅在本机处理": @"Look up region, ID sex, date of birth and age from an 18-digit ID; processed locally only",
+        @"退格键": @"Backspace", @"删除最后一个字母；只剩 u 时关闭面板": @"Delete the last character; close the panel when only u remains",
         @"未找到该号段": @"Prefix not found", @"地区未收录": @"Region unavailable",
         @"过去天数": @"Days ago", @"剩余天数": @"Days remaining", @"相差天数": @"Days apart",
         @"开始日期": @"Start date", @"结束日期": @"End date", @"今天": @"Today",
@@ -467,6 +477,13 @@ static NSString *LocalizedQueryText(NSString *text) {
         @"ufloorheight3.2（3.2:层高；可设置范围2-12米；默认3米）": @"ufloorheight3.2 (3.2: 층고; 범위 2–12m; 기본 3m)",
         @"本地 IP": @"로컬 IP", @"公网 IP": @"공인 IP", @"IP 地址查询": @"IP 조회",
         @"输入 IPv4 地址": @"IPv4 주소 입력", @"号码归属地": @"전화번호 지역", @"座机归属地": @"유선전화 지역",
+        @"身份证地区": @"신분증 지역", @"身份证性别": @"신분증 성별",
+        @"出生日期": @"생년월일", @"年龄": @"나이",
+        @"身份证号码格式不正确": @"신분증 번호 형식이 올바르지 않습니다", @"地区码未收录": @"지역 코드 미수록",
+        @"输入完整18位身份证号码": @"18자리 신분증 번호를 입력하세요",
+        @"身份证查询只在本机处理；地区数据可能未覆盖旧行政区划码": @"신분증 번호는 이 Mac에서만 처리하며 오래된 지역 코드는 없을 수 있습니다",
+        @"usfz + 18位号码": @"usfz + 18자리 번호", @"查询18位身份证号码的地区、身份证性别、出生日期和年龄；仅在本机处理": @"18자리 신분증 번호의 지역, 신분증 성별, 생년월일과 나이를 이 Mac에서만 조회합니다",
+        @"退格键": @"Backspace", @"删除最后一个字母；只剩 u 时关闭面板": @"마지막 문자를 삭제하며 u만 남으면 패널을 닫습니다",
         @"号码格式不正确": @"전화번호 형식이 올바르지 않습니다", @"未找到该号段": @"번호 대역을 찾을 수 없습니다",
         @"地区未收录": @"지역 정보 없음", @"过去天数": @"지난 일수", @"剩余天数": @"남은 일수", @"相差天数": @"날짜 차이",
         @"开始日期": @"시작 날짜", @"结束日期": @"종료 날짜", @"今天": @"오늘", @"点击屏幕选择颜色": @"화면을 클릭해 색상 선택",
@@ -533,6 +550,13 @@ static NSString *LocalizedQueryText(NSString *text) {
         @"消防静压设置": @"消防静水圧設定", @"静压设置": @"静水圧設定", @"消防静压默认设置": @"消防静水圧の既定値",
         @"ufloorheight3.2（3.2:层高；可设置范围2-12米；默认3米）": @"ufloorheight3.2（3.2:階高；範囲2～12m；既定3m）",
         @"公网 IP": @"パブリック IP", @"IP 地址查询": @"IP 検索", @"输入 IPv4 地址": @"IPv4 アドレスを入力",
+        @"身份证地区": @"身分証の地域", @"身份证性别": @"身分証の性別",
+        @"出生日期": @"生年月日", @"年龄": @"年齢",
+        @"身份证号码格式不正确": @"身分証番号の形式が正しくありません", @"地区码未收录": @"地域コード未収録",
+        @"输入完整18位身份证号码": @"18桁の身分証番号を入力",
+        @"身份证查询只在本机处理；地区数据可能未覆盖旧行政区划码": @"番号はこの Mac 内でのみ処理します。古い地域コードは未収録の場合があります",
+        @"usfz + 18位号码": @"usfz + 18桁の番号", @"查询18位身份证号码的地区、身份证性别、出生日期和年龄；仅在本机处理": @"18桁の番号から地域、身分証の性別、生年月日、年齢を検索します。この Mac 内のみで処理します",
+        @"退格键": @"Backspace", @"删除最后一个字母；只剩 u 时关闭面板": @"最後の文字を削除し、uだけになったらパネルを閉じます",
         @"号码归属地": @"電話番号の地域", @"座机归属地": @"固定電話の地域", @"号码格式不正确": @"電話番号の形式が正しくありません",
         @"未找到该号段": @"番号帯が見つかりません", @"地区未收录": @"地域情報なし", @"过去天数": @"経過日数", @"剩余天数": @"残り日数",
         @"相差天数": @"日数差", @"开始日期": @"開始日", @"结束日期": @"終了日", @"今天": @"今日", @"点击屏幕选择颜色": @"クリックして色を選択",
@@ -605,6 +629,13 @@ static NSString *LocalizedQueryText(NSString *text) {
         @"最大面板宽度": @"最大面板寬度", @"宽度格式不正确": @"寬度格式不正確", @"本地 IP": @"本機 IP", @"公网 IP": @"公網 IP",
         @"IP 地址查询": @"IP 位址查詢", @"输入 IPv4 地址": @"輸入 IPv4 位址", @"号码归属地": @"電話號碼歸屬地", @"座机归属地": @"市話歸屬地",
         @"号码格式不正确": @"號碼格式不正確", @"未找到该号段": @"找不到此號段", @"地区未收录": @"未收錄此地區",
+        @"身份证地区": @"身分證地區", @"身份证性别": @"身分證性別",
+        @"出生日期": @"出生日期", @"年龄": @"年齡",
+        @"身份证号码格式不正确": @"身分證號碼格式不正確", @"地区码未收录": @"未收錄此地區代碼",
+        @"输入完整18位身份证号码": @"輸入完整18位身分證號碼",
+        @"身份证查询只在本机处理；地区数据可能未覆盖旧行政区划码": @"身分證號碼僅在本機處理；地區資料可能未涵蓋舊行政區代碼",
+        @"usfz + 18位号码": @"usfz + 18位號碼", @"查询18位身份证号码的地区、身份证性别、出生日期和年龄；仅在本机处理": @"查詢18位身分證號碼的地區、身分證性別、出生日期與年齡；僅在本機處理",
+        @"退格键": @"Backspace", @"删除最后一个字母；只剩 u 时关闭面板": @"刪除最後一個字元；只剩 u 時關閉面板",
         @"过去天数": @"已過天數", @"剩余天数": @"剩餘天數", @"相差天数": @"相差天數", @"开始日期": @"開始日期", @"结束日期": @"結束日期", @"今天": @"今天",
         @"点击屏幕选择颜色": @"點擊螢幕選取顏色", @"不可用": @"無法使用", @"颜色": @"顏色", @"HEX（无 #）": @"HEX（無 #）", @"HEX + Alpha": @"HEX + Alpha", @"摄氏度": @"攝氏度", @"华氏度": @"華氏度", @"开尔文": @"克耳文",
         @"当地时区时间": @"當地時區時間", @"时区时间": @"時區時間", @"纽约时间": @"紐約時間", @"洛杉矶时间": @"洛杉磯時間", @"旧金山时间": @"舊金山時間", @"芝加哥时间": @"芝加哥時間", @"伦敦时间": @"倫敦時間", @"巴黎时间": @"巴黎時間", @"东京时间": @"東京時間", @"首尔时间": @"首爾時間", @"新加坡时间": @"新加坡時間", @"香港时间": @"香港時間", @"台北时间": @"台北時間", @"悉尼时间": @"雪梨時間", @"奥克兰时间": @"奧克蘭時間", @"北京时区时间": @"北京時間", @"北京时间": @"北京時間", @"上海时间": @"上海時間", @"迪拜时间": @"杜拜時間", @"Unix 秒": @"Unix 秒", @"Unix 毫秒": @"Unix 毫秒",
@@ -1428,6 +1459,130 @@ static BOOL IsSquirrelInputSource(void) {
 
 static NSString *UtilityPayload(NSString *text, NSString *command);
 
+static NSDictionary<NSString *, NSArray<NSString *> *> *IdentityRegionMap(void) {
+  if (query_identity_regions) return query_identity_regions;
+  NSString *path = [NSBundle.mainBundle.bundlePath
+      stringByAppendingPathComponent:
+          @"Contents/Frameworks/rime-plugins/china-id-regions.tsv"];
+  NSString *contents = [NSString stringWithContentsOfFile:path
+      encoding:NSUTF8StringEncoding error:nil];
+  if (!contents.length) return @{};
+  NSMutableDictionary *regions = [NSMutableDictionary dictionary];
+  [contents enumerateLinesUsingBlock:^(NSString *line, BOOL *stop) {
+    NSArray<NSString *> *fields = [line componentsSeparatedByString:@"|"];
+    if (fields.count == 4 && fields[0].length == 6)
+      regions[fields[0]] = @[fields[1], fields[2], fields[3]];
+  }];
+  query_identity_regions = [regions copy];
+  return query_identity_regions;
+}
+
+static NSString *IdentityNumberPayload(void) {
+  NSString *payload = UtilityPayload(query_text, @"uid");
+  if (!payload) payload = UtilityPayload(query_text, @"sfz");
+  if (payload) return payload;
+  if (query_text.length != 18) return nil;
+  NSCharacterSet *valid = [NSCharacterSet
+      characterSetWithCharactersInString:@"0123456789xX"];
+  return [query_text rangeOfCharacterFromSet:valid.invertedSet].location ==
+      NSNotFound ? query_text : nil;
+}
+
+static BOOL IsIdentityQuery(void) {
+  return IdentityNumberPayload() != nil;
+}
+
+static BOOL ValidateIdentityNumber(NSString *value, NSString **region,
+                                   NSString **gender, NSString **birthDateText,
+                                   NSString **ageText, BOOL *incomplete) {
+  if (incomplete) *incomplete = NO;
+  if (region) *region = nil;
+  if (gender) *gender = nil;
+  if (birthDateText) *birthDateText = nil;
+  if (ageText) *ageText = nil;
+  if (value.length < 18) {
+    NSCharacterSet *digitsAndX = [NSCharacterSet
+        characterSetWithCharactersInString:@"0123456789xX"];
+    if ([value rangeOfCharacterFromSet:digitsAndX.invertedSet].location ==
+        NSNotFound) {
+      if (incomplete) *incomplete = YES;
+      return NO;
+    }
+    return NO;
+  }
+  if (value.length != 18) return NO;
+  NSString *number = value.uppercaseString;
+  for (NSUInteger index = 0; index < 17; ++index) {
+    unichar digit = [number characterAtIndex:index];
+    if (digit < '0' || digit > '9') return NO;
+  }
+  unichar check = [number characterAtIndex:17];
+  if (!((check >= '0' && check <= '9') || check == 'X')) return NO;
+
+  static const int weights[17] = {7, 9, 10, 5, 8, 4, 2, 1, 6,
+                                  3, 7, 9, 10, 5, 8, 4, 2};
+  static NSString *checkCodes = @"10X98765432";
+  NSInteger weightedSum = 0;
+  for (NSUInteger index = 0; index < 17; ++index)
+    weightedSum += ([number characterAtIndex:index] - '0') * weights[index];
+  if ([checkCodes characterAtIndex:(NSUInteger)(weightedSum % 11)] != check)
+    return NO;
+
+  NSString *dateText = [number substringWithRange:NSMakeRange(6, 8)];
+  NSDateFormatter *dateParser = [[NSDateFormatter alloc] init];
+  dateParser.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
+  dateParser.calendar = [[NSCalendar alloc]
+      initWithCalendarIdentifier:NSCalendarIdentifierGregorian];
+  dateParser.timeZone = [NSTimeZone timeZoneForSecondsFromGMT:0];
+  dateParser.dateFormat = @"yyyyMMdd";
+  dateParser.lenient = NO;
+  NSDate *birthDate = [dateParser dateFromString:dateText];
+  if (!birthDate || ![[dateParser stringFromDate:birthDate]
+      isEqualToString:dateText]) return NO;
+  NSDateComponents *birth = [dateParser.calendar components:
+      NSCalendarUnitYear | NSCalendarUnitMonth | NSCalendarUnitDay
+      fromDate:birthDate];
+  NSCalendar *localCalendar = [[NSCalendar alloc]
+      initWithCalendarIdentifier:NSCalendarIdentifierGregorian];
+  NSDateComponents *now = [localCalendar components:
+      NSCalendarUnitYear | NSCalendarUnitMonth | NSCalendarUnitDay
+      fromDate:[NSDate date]];
+  if (birth.year < 1800 || birth.year > now.year) return NO;
+  NSInteger age = now.year - birth.year;
+  if (now.month < birth.month ||
+      (now.month == birth.month && now.day < birth.day)) --age;
+  if ([[number substringWithRange:NSMakeRange(14, 3)] isEqualToString:@"000"])
+    return NO;
+
+  NSArray<NSString *> *parts = IdentityRegionMap()[
+      [number substringToIndex:6]];
+  if (region) {
+    if (parts.count == 3) {
+      NSMutableArray<NSString *> *named = [NSMutableArray array];
+      for (NSString *part in parts) if (part.length) [named addObject:part];
+      *region = [named componentsJoinedByString:@" · "];
+    } else {
+      *region = @"地区码未收录";
+    }
+  }
+  if (gender) *gender =
+      (([number characterAtIndex:16] - '0') % 2) ? @"男" : @"女";
+  if (birthDateText) *birthDateText = [NSString stringWithFormat:@"%04ld-%02ld-%02ld",
+      (long)birth.year, (long)birth.month, (long)birth.day];
+  if (ageText) *ageText = [NSString stringWithFormat:@"%ld", (long)age];
+  return YES;
+}
+
+static NSInteger IdentityUtilityCandidateCount(void) {
+  NSString *payload = IdentityNumberPayload();
+  if (!payload.length) return 4;
+  NSString *region = nil, *gender = nil, *birthDate = nil, *age = nil;
+  BOOL incomplete = NO;
+  BOOL valid = ValidateIdentityNumber(payload, &region, &gender, &birthDate,
+      &age, &incomplete);
+  return (valid || incomplete) ? 4 : 1;
+}
+
 static BOOL EnsurePhoneData(void) {
   if (!query_phone_data) {
     NSString *path = [NSBundle.mainBundle.bundlePath
@@ -1863,6 +2018,7 @@ static BOOL IsKeywordInputMode(void) {
       UtilityPayload(query_text, @"firedefault") != nil ||
       UtilityPayload(query_text, @"lang") != nil ||
       UtilityPayload(query_text, @"ip") != nil ||
+      IsIdentityQuery() ||
       UtilityPayload(query_text, @"phone") != nil || query_phone_prefix_active ||
       QuerySearchEngineURL(query_text) != nil;
 }
@@ -1871,9 +2027,11 @@ static NSString *ActiveUtilityKeyword(void) {
   // yanse is an alias for the color tool; show the English word whose
   // pronunciation appears in the result column.
   if (UtilityPayload(query_text, @"yanse") != nil) return @"color";
+  if (IsIdentityQuery()) return nil;
   if (query_phone_prefix_active) return @"phone";
+  if (UtilityPayload(query_text, @"sfz") != nil) return @"uid";
   for (NSString *keyword in @[@"color", @"time", @"date", @"conv", @"lang",
-                             @"ip", @"phone", @"firedefault"]) {
+                             @"ip", @"uid", @"phone", @"firedefault"]) {
     if (UtilityPayload(query_text, keyword) != nil) return keyword;
   }
   return nil;
@@ -3291,6 +3449,7 @@ static NSInteger QueryUtilityCandidateCount(void) {
   else if (IsUnitQuery()) count = (NSInteger)RowsForUnitQuery().count;
   else if ([query_text isEqualToString:@"ip"]) count = 2;
   else if (UtilityPayload(query_text, @"ip") != nil) count = 1;
+  else if (IsIdentityQuery()) count = IdentityUtilityCandidateCount();
   else if (UtilityPayload(query_text, @"phone") != nil ||
            query_phone_prefix_active) count = 1;
   NSString *keyword = ActiveUtilityKeyword();
@@ -3611,6 +3770,37 @@ static BOOL QueryUtilityMode(NSMutableArray<NSString *> *candidates,
         (query_ip_details ?: @"输入停顿后自动查询") :
         @"输入完整地址 · 例如 uip8.8.8.8";
     [comments addObject:detail];
+    return YES;
+  }
+  NSString *identityPayload = IdentityNumberPayload();
+  if (identityPayload) {
+    [candidates removeAllObjects];
+    [comments removeAllObjects];
+    *input = [@"u" stringByAppendingString:query_text];
+    NSString *region = nil;
+    NSString *gender = nil;
+    NSString *birthDate = nil;
+    NSString *age = nil;
+    BOOL incomplete = NO;
+    BOOL valid = ValidateIdentityNumber(identityPayload, &region, &gender,
+        &birthDate, &age, &incomplete);
+    if (identityPayload.length == 0 || incomplete) {
+      [candidates addObjectsFromArray:@[@"身份证地区", @"身份证性别",
+          @"出生日期", @"年龄"]];
+      [comments addObjectsFromArray:@[
+        @"输入完整18位身份证号码",
+        @"", @"", @""]];
+    } else if (!valid) {
+      [candidates addObject:@"身份证号码格式不正确"];
+      [comments addObject:@""];
+    } else {
+      [candidates addObjectsFromArray:@[@"身份证地区", @"身份证性别",
+          @"出生日期", @"年龄"]];
+      [comments addObjectsFromArray:@[
+        region ?: @"地区码未收录",
+        gender ?: @"地区码未收录",
+        birthDate ?: @"", age ?: @""]];
+    }
     return YES;
   }
   if (UtilityPayload(query_text, @"phone") == nil &&
@@ -4268,6 +4458,8 @@ static void ResetQueryRepeatAction(void) {
   query_repeat_action_count = 0;
   query_repeat_action_base_text = nil;
   query_repeat_action_candidate = nil;
+  query_repeat_action_search_text = nil;
+  query_last_pasted_text = nil;
 }
 
 static CGKeyCode QueryRepeatActionKeycode(unichar character) {
@@ -4293,80 +4485,79 @@ static BOOL HandleQueryRepeatAction(unichar character, BOOL autorepeat) {
 
   // Consume the rest of a qualifying run so it cannot arm the same action again.
   if (query_repeat_action_character == character &&
-      query_repeat_action_count >= 3 && query_repeat_action_candidate.length &&
-      query_repeat_action_base_text &&
-      [query_text isEqualToString:query_repeat_action_base_text]) {
+      query_repeat_action_count >= 3) {
     return YES;
   }
 
   if (query_repeat_action_character == character &&
-      query_repeat_action_candidate.length && query_repeat_action_base_text &&
       query_repeat_action_count > 0 && query_repeat_action_count < 3) {
-    NSMutableString *expected = [query_repeat_action_base_text mutableCopy];
-    for (NSUInteger index = 0; index < query_repeat_action_count; ++index)
-      [expected appendFormat:@"%C", character];
-    if ([query_text isEqualToString:expected]) {
-      if (query_repeat_action_count == 1) {
-        query_repeat_action_count = 2;
-        return NO;
-      }
-      if (query_repeat_action_count >= 2) {
-        NSString *candidate = query_repeat_action_candidate;
-        NSString *baseText = query_repeat_action_base_text;
-        query_repeat_action_tail_keycode = QueryRepeatActionKeycode(character);
-        query_repeat_action_tail_deadline =
-            CFAbsoluteTimeGetCurrent() + 0.35;
-        query_repeat_action_count = 3;
-        query_text = [baseText mutableCopy];
-        query_phone_prefix_active = IsDirectPhoneQueryText(query_text);
-        query_utility_highlighted = 0;
-        AdvanceQueryGeneration();
-        SetQueryInput(query_text);
-        ShowQueryContext();
+    ++query_repeat_action_count;
+    if (query_repeat_action_count < 3) return NO;
 
-        if (character == 'g' || character == 'b') {
-          if (OpenQuerySearchForCandidate(
-              character == 'g' ? kVK_ANSI_G : kVK_ANSI_B, candidate))
-            HideQueryPanel();
-        } else if (character == 'n') {
-          if (OpenInternalNewsExtensionForCandidate(candidate))
-            HideQueryPanel();
+    // Use the candidate captured before the first action letter. The menu may
+    // already reflect the first two g/b keys by the time the third arrives.
+    NSString *candidate = query_repeat_action_candidate;
+    if (!candidate.length) candidate = FirstActionableQueryCandidate();
+    NSString *pastedText = query_repeat_action_search_text;
+    NSString *actionText = pastedText.length ? pastedText : candidate;
+    if (!actionText.length) return YES;
+
+    NSString *baseText = query_repeat_action_base_text ?: query_text;
+    query_repeat_action_candidate = candidate;
+    query_repeat_action_tail_keycode = QueryRepeatActionKeycode(character);
+    query_repeat_action_tail_deadline = CFAbsoluteTimeGetCurrent() + 0.35;
+    query_text = [baseText mutableCopy];
+    query_phone_prefix_active = IsDirectPhoneQueryText(query_text);
+    query_utility_highlighted = 0;
+    AdvanceQueryGeneration();
+    SetQueryInput(query_text);
+    ShowQueryContext();
+
+    if (character == 'g' || character == 'b') {
+      query_repeat_action_search_text = nil;
+      if (OpenQuerySearchForCandidate(
+          character == 'g' ? kVK_ANSI_G : kVK_ANSI_B, actionText))
+        HideQueryPanel();
+    } else if (character == 'n') {
+      query_repeat_action_search_text = nil;
+      if (OpenInternalNewsExtensionForCandidate(actionText))
+        HideQueryPanel();
+    } else {
+      STQueryTranslationAction action = character == 'c' ?
+          STQueryTranslationActionCopy : STQueryTranslationActionSpeak;
+      query_repeat_action_search_text = nil;
+      NSString *translation = QueryTranslationText(actionText);
+      if (translation.length) {
+        PerformQueryTranslationAction(action, translation);
+        HideQueryPanel();
+      } else {
+        query_pending_translation_action = action;
+        query_pending_translation_candidate = actionText;
+        query_pending_translation_generation = query_utility_generation;
+        NSString *target = QueryTargetForCandidate(actionText);
+        if (target) {
+          SquirrelQueryTranslationRequest(actionText.UTF8String,
+              target.UTF8String, (uint64_t)query_utility_generation,
+              QueryTranslationDidFinish, NULL);
         } else {
-          STQueryTranslationAction action = character == 'c' ?
-              STQueryTranslationActionCopy : STQueryTranslationActionSpeak;
-          NSString *translation = QueryTranslationText(candidate);
-          if (translation.length) {
-            PerformQueryTranslationAction(action, translation);
-            HideQueryPanel();
-          } else {
-            query_pending_translation_action = action;
-            query_pending_translation_candidate = candidate;
-            query_pending_translation_generation = query_utility_generation;
-            NSString *target = QueryTargetForCandidate(candidate);
-            if (target) {
-              SquirrelQueryTranslationRequest(candidate.UTF8String,
-                  target.UTF8String, (uint64_t)query_utility_generation,
-                  QueryTranslationDidFinish, NULL);
-            } else {
-              query_pending_translation_action = STQueryTranslationActionNone;
-              query_pending_translation_candidate = nil;
-            }
-          }
+          query_pending_translation_action = STQueryTranslationActionNone;
+          query_pending_translation_candidate = nil;
         }
-        return YES;
       }
-      return NO;
     }
+    return YES;
   }
 
+  NSString *pastedSearchText = [query_last_pasted_text copy];
   ResetQueryRepeatAction();
-  NSString *candidate = (query_text.length || query_committed_prefix.length) ?
-      FirstActionableQueryCandidate() : nil;
-  if (candidate.length) {
+  NSString *candidate = FirstActionableQueryCandidate();
+  if (query_active && query_panel.visible && !query_help_visible &&
+      !query_search_feedback && !IsKeywordInputMode()) {
     query_repeat_action_character = character;
     query_repeat_action_count = 1;
     query_repeat_action_base_text = [query_text copy];
     query_repeat_action_candidate = candidate;
+    query_repeat_action_search_text = pastedSearchText;
   }
   return NO;
 }
@@ -4473,6 +4664,8 @@ static NSArray<NSArray<NSString *> *> *QueryHelpEntries(void) {
     @[@"消防静压默认设置", @"ufiredefault1-0.15 设置类别1静压MPa；类别2默认0.07；类别3默认0.01（用户参考值）"],
     @[@"u<语言>", @"按 u<语言> 设置界面语言，例如 ulangen / ulangko / ulangja / ulangtw"],
     @[@"uconv5 / uconv5mi / uconv100rmb", @"支持长度、面积、数量级、压力、质量、电气及货币换算"],
+    @[@"usfz + 18位号码", @"查询18位身份证号码的地区、身份证性别、出生日期和年龄；仅在本机处理"],
+    @[@"退格键", @"删除最后一个字母；只剩 u 时关闭面板"],
     @[@"颜色取色时 ←↑↓→", @"将采样点移动一个物理像素；按空格选色"],
     @[@"数字和标点", @"直接输入并显示；8 位日期自动进入日期换算"],
     @[@"↑ / ↓", @"移动选择候选词或帮助条目；到页边缘自动跨页"],
@@ -5128,6 +5321,9 @@ static void RemoveLastQueryCharacter(void) {
     NSRange lastCharacter = [query_committed_prefix
         rangeOfComposedCharacterSequenceAtIndex:query_committed_prefix.length - 1];
     [query_committed_prefix deleteCharactersInRange:lastCharacter];
+  } else {
+    HideQueryPanel();
+    return;
   }
   if (!query_text.length) {
     // Keep the prefix panel available for another query after deleting the
@@ -5176,6 +5372,7 @@ static void PasteQueryText(void) {
   query_translation_expanded_candidate = nil;
   query_translation_last_highlighted_candidate = nil;
   [query_text appendString:normalized];
+  query_last_pasted_text = [normalized copy];
   query_phone_prefix_active = IsDirectPhoneQueryText(query_text);
   if (query_committed_prefix.length && IsKeywordInputMode())
     [query_committed_prefix setString:@""];
@@ -5406,6 +5603,7 @@ static CGEventRef QueryEventTap(CGEventTapProxy proxy, CGEventType type,
     }
     if (released == kVK_ANSI_V && query_paste_keyup_pending) {
       query_paste_keyup_pending = NO;
+      PasteQueryText();
       return NULL;
     }
     if (query_search_keyup_pending && released == query_search_keyup_pending) {
@@ -5600,7 +5798,6 @@ static CGEventRef QueryEventTap(CGEventTapProxy proxy, CGEventType type,
       (flags & (kCGEventFlagMaskControl | kCGEventFlagMaskAlternate |
                 kCGEventFlagMaskShift)) == 0) {
     query_paste_keyup_pending = YES;
-    dispatch_async(dispatch_get_main_queue(), ^{ PasteQueryText(); });
     return NULL;
   }
   if (query_active && (keycode == kVK_ANSI_G || keycode == kVK_ANSI_B) &&
@@ -5694,20 +5891,10 @@ static CGEventRef QueryEventTap(CGEventTapProxy proxy, CGEventType type,
       });
       return event;
     }
-    STFocusedElementState focus = FocusedElementState();
-    if (focus != STFocusedElementNotEditable) {
-      NSString *state = focus == STFocusedElementEditable ?
-          @"u ignored: editable focus" :
-          [NSString stringWithFormat:@"u ignored: focus unknown (AXError %d)",
-                                     (int)query_last_focus_error];
-      dispatch_async(dispatch_get_main_queue(), ^{
-        SetQueryBridgeStatus(state);
-      });
-      return event;
-    }
-    // Start synchronously in this main-run-loop tap callback: only consume the
-    // physical `u` after Rime has accepted it. If the private session rejects
-    // it, let the original event continue to Squirrel instead of swallowing it.
+    // The user selects the Chinese input source explicitly. Do not gate U mode
+    // on accessibility focus: it must also work in text fields, where Rime can
+    // naturally commit the prefix if the panel is not used.
+    // Consume `u` only after Rime accepts the private composition.
     return StartQuery() ? NULL : event;
   }
   if (!query_active) return event;
@@ -5751,6 +5938,7 @@ static CGEventRef QueryEventTap(CGEventTapProxy proxy, CGEventType type,
       query_space_keyup_pending = YES;
     dispatch_async(dispatch_get_main_queue(), ^{
       if (HandleQueryRepeatAction(character, autorepeat)) return;
+      query_last_pasted_text = nil;
       query_search_feedback = nil;
       query_search_feedback_title = nil;
       if (query_api && query_session && query_api->set_property)

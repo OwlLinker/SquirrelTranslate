@@ -10,6 +10,7 @@
 - macOS 系统词典、Google、Bing、DeepL 官方 API：`src/public_translation_providers.cc`、`src/public_translation_providers.h`、`src/json_string.h`。
 - 默认浏览器搜索 URL 启动辅助程序：`src/squirrel_open_url.m`。
 - 号段数据及其许可：`resources/phone-region-phone.dat`、`resources/phone-region-LICENSE.txt`。
+- 身份证地区查询数据及其许可：`resources/china-id-regions.tsv`、`resources/china-id-regions-LICENSE.txt`。
 - 构建与安装：`CMakeLists.txt`、`scripts/build.sh`、`scripts/install_query_bridge.sh`、`scripts/sign_squirrel.sh`。
 
 安装器只在用户尚无 `~/Library/Rime/translation.providers.yaml` 时安装示例，不会覆盖已有配置或 API Key。公开版包含系统词典、Google、Bing、DeepL 官方 API 四种提供者。
@@ -49,4 +50,4 @@ SQUIRREL_SIGN_IDENTITY="你的稳定代码签名身份" \
 
 ## 卸载查询桥
 
-移除 `~/Library/Rime/input_translation.query_bridge.enabled`，删除 Squirrel 插件目录中的 `libsquirrel-query-bridge.dylib`、`phone-region-phone.dat`、`phone-region-LICENSE.txt`，再重启 Squirrel。`squirrel-open-url` 若不再需要，可删除 `~/Library/Rime/bin/squirrel-open-url`。
+移除 `~/Library/Rime/input_translation.query_bridge.enabled`，删除 Squirrel 插件目录中的 `libsquirrel-query-bridge.dylib`、电话与身份证地区数据及其许可证，再重启 Squirrel。`squirrel-open-url` 若不再需要，可删除 `~/Library/Rime/bin/squirrel-open-url`。
