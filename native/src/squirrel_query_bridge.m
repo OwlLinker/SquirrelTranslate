@@ -4899,9 +4899,13 @@ static void ShowQueryContext(void) {
     // Utility result rows keep their values untouched. Translate only the
     // final keyword row through the dedicated local keyword path.
     NSUInteger firstTranslationIndex = utilityMode ?
-        (ActiveUtilityKeyword() ? candidates.count - 1 : candidates.count) : 0;
+        (ActiveUtilityKeyword() ? candidates.count - 1 : candidates.count) :
+        (highlighted >= 0 && highlighted < (NSInteger)candidates.count ?
+            (NSUInteger)highlighted : 0);
+    NSUInteger translationLimit = utilityMode ? candidates.count :
+        MIN(candidates.count, firstTranslationIndex + 1);
     for (NSUInteger index = firstTranslationIndex;
-         index < candidates.count; ++index) {
+         index < translationLimit; ++index) {
       NSString *candidate = candidates[index];
       NSString *word = utilityMode ? ActiveUtilityKeyword() : candidate;
       NSString *target = utilityMode ? @"tool-keyword" :
@@ -4909,16 +4913,16 @@ static void ShowQueryContext(void) {
       if (!target) continue;
       NSString *key = QueryTranslationKey(target, word);
       NSString *translation = query_public_translations[key];
-      BOOL hasTranslation =
-          [comments[index] rangeOfString:@"\t"].location != NSNotFound;
       if (translation.length) {
-        if (!hasTranslation) {
+        // A candidate comment can contain a TAB-delimited phonetic or schema
+        // annotation without containing its translation. Suppress only an
+        // exact duplicate so the async result is visible on the first render.
+        if ([comments[index] rangeOfString:translation].location == NSNotFound) {
           comments[index] = utilityMode ? translation :
               [comments[index] stringByAppendingFormat:@"\t%@", translation];
         }
         continue;
       }
-      if (hasTranslation) continue;
       SquirrelQueryTranslationRequest(word.UTF8String, target.UTF8String,
           (uint64_t)query_utility_generation, QueryTranslationDidFinish, NULL);
     }
@@ -5161,7 +5165,7 @@ static void ConfigureQuerySession(RimeSessionId session) {
     query_api->set_option(session, "ascii_mode", NO);
   query_api->set_property(session, "client_app",
                           "org.owllinker.SquirrelTranslate.InputBar");
-  query_api->set_property(session, "_translation_query_all_candidates", "1");
+  query_api->set_property(session, "_translation_query_all_candidates", "0");
   char generation[64];
   snprintf(generation, sizeof(generation), "%.6f", CFAbsoluteTimeGetCurrent());
   query_api->set_property(session, "_translation_cache_generation", generation);

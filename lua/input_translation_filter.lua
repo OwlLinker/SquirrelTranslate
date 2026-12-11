@@ -484,7 +484,8 @@ local function filter(input, env)
                 show_current = (selected_text and selected_text == candidate.text) or
                     (not selected_text and index == 1)
             else
-                show_current = index == 1
+                show_current = (selected_text and selected_text == candidate.text) or
+                    (not selected_text and index == 1)
             end
             local is_configured_candidate = mac_dictionary or index <= candidate_count
             if is_configured_candidate then
@@ -493,8 +494,9 @@ local function filter(input, env)
             end
             local show_translation = query_all_candidates or
                 mac_dictionary and revealed[candidate.text] == true or
-                (not mac_dictionary and index == 1)
-            local should_request = query_all_candidates or mac_dictionary or index == 1
+                (not mac_dictionary and (index == 1 or show_current))
+            local should_request = query_all_candidates or mac_dictionary or
+                index == 1 or show_current
             local allow_online_fallback = query_all_candidates or
                 not mac_dictionary or show_current
             local target = translation_target_for(candidate.text, target_language)
