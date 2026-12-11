@@ -2011,8 +2011,17 @@ static BOOL IsUnitQuery(void) {
   return UtilityPayload(query_text, @"conv") != nil;
 }
 
+static BOOL IsEnglishLookupMode(void) {
+  return [query_text hasPrefix:@"="];
+}
+
+static NSString *EnglishLookupPayload(void) {
+  return IsEnglishLookupMode() ? [query_text substringFromIndex:1] : nil;
+}
+
 static BOOL IsKeywordInputMode(void) {
   return IsColorQuery() || IsTimeQuery() || IsDateQuery() || IsUnitQuery() ||
+      IsEnglishLookupMode() ||
       UtilityPayload(query_text, @"maxwidth") != nil ||
       UtilityPayload(query_text, @"floorheight") != nil ||
       UtilityPayload(query_text, @"firedefault") != nil ||
@@ -3638,6 +3647,16 @@ static void ScheduleIPLookup(NSString *targetIP) {
 static BOOL QueryUtilityMode(NSMutableArray<NSString *> *candidates,
                              NSMutableArray<NSString *> *comments,
                              NSString **input) {
+  NSString *englishPayload = EnglishLookupPayload();
+  if (englishPayload != nil) {
+    [candidates removeAllObjects];
+    [comments removeAllObjects];
+    *input = [@"u" stringByAppendingString:query_text];
+    [candidates addObject:englishPayload.length ? englishPayload : @"英文查询"];
+    [comments addObject:englishPayload.length ? @"正在查询英文释义…" :
+        @"输入英文单词或短语，例如 u=lterm"];
+    return YES;
+  }
   NSString *languagePayload = UtilityPayload(query_text, @"lang");
   if (languagePayload != nil) {
     [candidates removeAllObjects];
@@ -4896,6 +4915,14 @@ static void ShowQueryContext(void) {
     highlighted = 0;
   }
   if (!query_help_visible && !query_search_feedback && query_text.length > 0) {
+    NSString *englishPayload = EnglishLookupPayload();
+    if (utilityMode && englishPayload.length && candidates.count) {
+      NSString *key = QueryTranslationKey(@"zh-CN", englishPayload);
+      NSString *translation = query_public_translations[key];
+      if (translation.length) comments[0] = translation;
+      else SquirrelQueryTranslationRequest(englishPayload.UTF8String, "zh-CN",
+          (uint64_t)query_utility_generation, QueryTranslationDidFinish, NULL);
+    }
     // Utility result rows keep their values untouched. Translate only the
     // final keyword row through the dedicated local keyword path.
     NSUInteger firstTranslationIndex = utilityMode ?
@@ -5889,15 +5916,30 @@ static CGEventRef QueryEventTap(CGEventTapProxy proxy, CGEventType type,
     query_prefix_armed = NO;
   }
   if (!query_active && character == 'u') {
+    if ([NSWorkspace.sharedWorkspace.frontmostApplication.bundleIdentifier
+            isEqualToString:@"com.googlecode.iterm2"]) {
+      dispatch_async(dispatch_get_main_queue(), ^{
+        SetQueryBridgeStatus(@"u ignored: iTerm frontmost");
+      });
+      return event;
+    }
     if (!IsSquirrelInputSource()) {
       dispatch_async(dispatch_get_main_queue(), ^{
         SetQueryBridgeStatus(@"u ignored: input source is not Squirrel");
       });
       return event;
     }
-    // The user selects the Chinese input source explicitly. Do not gate U mode
-    // on accessibility focus: it must also work in text fields, where Rime can
-    // naturally commit the prefix if the panel is not used.
+    STFocusedElementState focus = FocusedElementState();
+    if (focus != STFocusedElementNotEditable) {
+      NSString *state = focus == STFocusedElementEditable ?
+          @"u ignored: editable focus" :
+          [NSString stringWithFormat:@"u ignored: focus unknown (AXError %d)",
+                                     (int)query_last_focus_error];
+      dispatch_async(dispatch_get_main_queue(), ^{
+        SetQueryBridgeStatus(state);
+      });
+      return event;
+    }
     // Consume `u` only after Rime accepts the private composition.
     return StartQuery() ? NULL : event;
   }
@@ -5932,13 +5974,16 @@ static CGEventRef QueryEventTap(CGEventTapProxy proxy, CGEventType type,
       (IsTimeQuery() || IsUTCDateTimeConversionInput());
   BOOL phoneSeparatorSpace = character == ' ' &&
       (query_phone_prefix_active || UtilityPayload(query_text, @"phone") != nil);
+  BOOL englishLookupSpace = character == ' ' && IsEnglishLookupMode();
   if ((character >= 'a' && character <= 'z') ||
       (keywordInput && ((character >= 0x21 && character <= 0x7e) ||
       character == 0x00b0)) || plainDigit || punctuation ||
-      dateSeparatorSpace || timeSeparatorSpace || phoneSeparatorSpace) {
+      dateSeparatorSpace || timeSeparatorSpace || phoneSeparatorSpace ||
+      englishLookupSpace) {
     if (plainDigit && keycode < 64)
       query_number_keyup_pending |= UINT64_C(1) << keycode;
-    if (dateSeparatorSpace || timeSeparatorSpace || phoneSeparatorSpace)
+    if (dateSeparatorSpace || timeSeparatorSpace || phoneSeparatorSpace ||
+        englishLookupSpace)
       query_space_keyup_pending = YES;
     dispatch_async(dispatch_get_main_queue(), ^{
       if (HandleQueryRepeatAction(character, autorepeat)) return;
@@ -5976,7 +6021,7 @@ static CGEventRef QueryEventTap(CGEventTapProxy proxy, CGEventType type,
       }
       BOOL inputSet = SetQueryInput(query_text);
       BOOL rawUtilityInput = plainDigit || punctuation || dateSeparatorSpace ||
-          timeSeparatorSpace || phoneSeparatorSpace;
+          timeSeparatorSpace || phoneSeparatorSpace || englishLookupSpace;
       if (!inputSet && !rawUtilityInput)
         inputSet = ProcessQueryKey((int)character);
       if (!inputSet && !rawUtilityInput) {
